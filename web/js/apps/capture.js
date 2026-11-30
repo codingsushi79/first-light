@@ -53,6 +53,7 @@ export const captureApp = {
       if (fr.res.trailPx > 3) it('Trail', `${fr.res.trailPx.toFixed(0)}px`, 'warn');
       if (liveOn && fr.res.live) it('LIVE STACK', `${fr.res.live.n} frames · noise ÷${Math.sqrt(fr.res.live.n).toFixed(1)}`, 'ok');
       if (fr.res.meteors) it('☄', `${fr.res.meteors} meteor${fr.res.meteors > 1 ? 's' : ''}!`, 'ok');
+      if (fr.res.sats && fr.res.sats.length) { const sv = fr.res.sats; const own = sv.filter((x) => x.mine).length; it('🛰', `${sv.length} satellite trail${sv.length > 1 ? 's' : ''}${own ? ` (${own} yours)` : ''}: ${sv.slice(0, 3).map((x) => x.debris ? 'debris' : x.name + (x.mine ? '' : ' · ' + x.owner)).join(', ')}${sv.length > 3 ? '…' : ''}`, 'warn'); }
       if (fr.res.warnings && fr.res.warnings.includes('offline')) it('⚠', 'Survey offline: catalog stars only', 'warn');
       void ri;
     }

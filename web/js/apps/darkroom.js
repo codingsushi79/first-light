@@ -137,8 +137,8 @@ export const filesApp = {
       try { const r = await viewRecipe(f.recipe, G.s.settings.linked); viewer.setImage(canvasFromRGBA(r.preview)); } catch (e) { viewer.placeholder = 'Error: ' + e.message; viewer.draw(); }
     }
     renderTree();
-    const rr = () => { renderTree(); }; on('frame', rr);
-    return { onClose() { off('frame', rr); }, onResize() { viewer.draw(); } };
+    const rr = () => { renderTree(); }; on('frame', rr); on('spaceframe', rr);
+    return { onClose() { off('frame', rr); off('spaceframe', rr); }, onResize() { viewer.draw(); } };
   },
 };
 
@@ -288,8 +288,8 @@ export const stackerApp = {
       right.append(h('div', { class: 'card' }, h('div', { class: 'row' }, goBtn, h('div', { style: { flex: 1 } }, prog, progL)), h('div', { class: 'muted small' }, 'Stacking re-develops every raw frame, calibrates it, aligns stars to the best frame and averages. Noise drops with √N — 4× the frames, half the noise.')));
     }
     renderLeft(); renderRight();
-    const rr = () => renderLeft(); on('frame', rr);
-    return { onClose() { off('frame', rr); } };
+    const rr = () => renderLeft(); on('frame', rr); on('spaceframe', rr);
+    return { onClose() { off('frame', rr); off('spaceframe', rr); } };
   },
 };
 const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);

@@ -545,3 +545,92 @@ body.in-field .toasts { right: 344px; }
 .shop-group:first-child { margin-top: 2px; }
 .shop-group b { font-size: 14px; }
 .tag.sub { background: rgba(255,255,255,.08); color: rgba(255,255,255,.7); }
+
+/* ---------------- Mission Control (satellites) ---------------- */
+.mc-root { display: flex; height: 100%; min-height: 0; }
+.mc-side { width: 178px; flex-shrink: 0; background: linear-gradient(#0c1424, #070a12); border-right: 1px solid var(--line); padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; }
+.mc-logo { width: 46px; height: 46px; margin: 0 auto 4px; } .mc-logo svg { width: 100%; height: 100%; }
+.mc-brand { text-align: center; font-weight: 600; letter-spacing: .04em; margin-bottom: 10px; color: #cfe0ff; }
+.mc-tab { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; cursor: pointer; color: #b6c4d8; font-size: 13px; }
+.mc-tab:hover { background: #ffffff0a; } .mc-tab.on { background: #2a4f8f55; color: #fff; }
+.mc-ti { width: 18px; text-align: center; opacity: .85; }
+.mc-badge { margin-left: auto; background: #e0a43a; color: #111; border-radius: 9px; font-size: 10px; padding: 0 6px; font-weight: 700; }
+.mc-sidefoot { margin-top: auto; padding: 8px 6px 0; border-top: 1px solid #ffffff10; line-height: 1.5; }
+.mc-right { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.mc-head { display: flex; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; background: #0b111c; }
+.mc-chip { display: flex; flex-direction: column; padding: 3px 10px; border-radius: 8px; background: #ffffff08; min-width: 90px; }
+.mc-chip span { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; } .mc-chip b { font-size: 14px; }
+.mc-chip.good b { color: var(--good); } .mc-chip.bad b { color: #ff8a8a; } .mc-chip.warn b { color: var(--warn); }
+.mc-main { flex: 1; overflow: auto; padding: 12px; min-height: 0; }
+.mc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+.mc-grid .card { margin-bottom: 0; }
+.mc-card { overflow: hidden; }
+.mc-big { font-size: 30px; font-weight: 600; margin: 2px 0 6px; } .mc-big span { font-size: 13px; color: var(--muted); font-weight: 400; }
+.mc-map { width: 100%; height: 300px; display: block; border-radius: 6px; } .mc-map.small { height: 230px; }
+.mc-sky { width: 100%; aspect-ratio: 1; max-height: 520px; display: block; border-radius: 6px; }
+.mc-meter { height: 6px; background: #ffffff10; border-radius: 4px; overflow: hidden; margin: 3px 0 7px; }
+.mc-meter > div { height: 100%; background: linear-gradient(90deg, #3b78f0, #6fb2ff); }
+.mc-meter.warn > div { background: var(--warn); } .mc-meter.bad > div { background: #ff5a5a; }
+.mc-mrow { padding: 6px 0; border-bottom: 1px solid #ffffff0a; }
+.mc-ev { padding: 3px 0; font-size: 12px; border-bottom: 1px dashed #ffffff08; }
+.mc-ev.bad { color: #ffb0b0; } .mc-ev.good { color: #b8f5d4; } .mc-ev.warn { color: #ffd9a0; }
+.good { color: var(--good); }
+.kv.good b { color: var(--good); } .kv.bad b { color: #ff8a8a; } .kv.warn b { color: var(--warn); }
+/* research tree */
+.mc-rndtop { margin-bottom: 8px; }
+.mc-tree { overflow: auto; border: 1px solid var(--line); border-radius: 9px; background: radial-gradient(ellipse at 30% 20%, #101a30, #06080e 70%); max-height: calc(100% - 150px); min-height: 300px; }
+.mc-treein { position: relative; }
+.mc-links { position: absolute; inset: 0; pointer-events: none; }
+.mc-links path { fill: none; stroke: #2a3546; stroke-width: 1.4; } .mc-links path.ready { stroke: #3b78f0; } .mc-links path.done { stroke: #2f9b67; }
+.mc-links path.cross { stroke-dasharray: 3 4; opacity: .45; stroke-width: 1; }
+.mc-branch { position: absolute; left: 10px; width: 112px; font-size: 11px; color: #8fa3bd; text-transform: uppercase; letter-spacing: .05em; padding-top: 7px; }
+.mc-node { position: absolute; width: 150px; height: 28px; padding: 2px 8px; border-radius: 7px; cursor: pointer; font-size: 11px; line-height: 1.2; border: 1px solid #2a3546; background: #111824; overflow: hidden; }
+.mc-node .mc-nn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; } .mc-node .mc-nc { font-size: 10px; color: var(--muted); }
+.mc-node.done { border-color: #2f9b67; background: #10291f; } .mc-node.done .mc-nc { color: #7fd9aa; }
+.mc-node.avail { border-color: #3b78f0; background: #13233f; box-shadow: 0 0 10px #3b78f033; } .mc-node.avail .mc-nc { color: #9cc1ff; }
+.mc-node.locked { opacity: .55; }
+.mc-node:hover { filter: brightness(1.25); }
+.mc-detail { margin-top: 10px; }
+/* designer */
+.mc-design { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(340px, 1.2fr); gap: 14px; }
+.mc-dform { display: flex; flex-direction: column; gap: 6px; }
+.mc-f { display: flex; flex-direction: column; gap: 3px; margin-bottom: 4px; } .mc-f > label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.mc-f .inp { width: 100%; }
+.mc-sec { margin: 10px 0 4px; font-size: 11px; font-weight: 700; color: #9fb6d6; text-transform: uppercase; letter-spacing: .07em; border-bottom: 1px solid var(--line); padding-bottom: 3px; }
+.mc-cd { margin: 0 0 4px 22px; }
+.mc-dform .chk { display: flex; flex-wrap: wrap; align-items: flex-start; }
+.mc-dform .chk .mc-cd { flex-basis: 100%; }
+.mc-schem { width: 100%; height: 300px; display: block; border-radius: 9px; border: 1px solid var(--line); }
+.mc-budget { margin: 10px 0; }
+.mc-bl { display: flex; justify-content: space-between; font-size: 12px; } .mc-bl span { color: var(--muted); }
+.mc-perf { margin: 8px 0; }
+.mc-cost { font-size: 16px; color: #ffd98a; }
+.mc-err { color: #ff9b9b; font-size: 12px; margin: 2px 0; } .mc-warn { color: var(--warn); font-size: 12px; margin: 2px 0; }
+.mc-dlist { margin-top: 10px; }
+.mc-ditem { padding: 6px 8px; border-radius: 7px; cursor: pointer; border: 1px solid transparent; } .mc-ditem:hover { background: #ffffff08; } .mc-ditem.on { border-color: #3b78f0; background: #13233f; }
+/* launch */
+.mc-launch { display: grid; grid-template-columns: minmax(320px, 1.3fr) minmax(280px, 1fr); gap: 12px; }
+.mc-lvs { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.mc-lv { border: 1px solid var(--line2); border-radius: 9px; padding: 8px 10px; cursor: pointer; background: #0e1520; }
+.mc-lv.on { border-color: #4f8cff; background: #13233f; } .mc-lv.off { opacity: .5; cursor: not-allowed; }
+.mc-orbit { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+.mc-oinfo { margin-top: 8px; }
+.mc-total { font-size: 15px; border-top: 1px solid var(--line2); margin-top: 4px; padding-top: 6px; } .mc-total b { color: #ffd98a; }
+.mc-hist { padding: 3px 0; } .mc-hist.failure b, .mc-hist.partial b { color: #ff9b9b; } .mc-hist.success b { color: var(--good); }
+/* fleet & tracker */
+.mc-fleet tr { cursor: pointer; }
+.mc-2col { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 8px; }
+.mc-track { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(300px, 1fr); gap: 12px; }
+.mc-track input[type=range] { flex: 1; }
+/* space telescope */
+.mc-obs { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(300px, 1fr); gap: 12px; }
+.mc-form2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
+.mc-prev { width: 100%; display: block; border-radius: 6px; background: #000; min-height: 120px; }
+.mc-thumbs { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; max-height: 130px; overflow: auto; } .mc-thumbs img { height: 60px; border-radius: 4px; border: 1px solid var(--line); }
+.mc-olog { max-height: 260px; overflow: auto; font-family: ui-monospace, monospace; }
+/* launch webcast */
+.mc-castbox { width: min(760px, 92vw) !important; }
+.mc-cast { width: 100%; height: 340px; display: block; border-radius: 8px; background: #000; }
+.mc-tl { max-height: 120px; overflow: auto; margin-top: 8px; font-size: 12px; }
+.mc-tli { padding: 2px 0; } .mc-tli.bad { color: #ff9b9b; } .mc-tli.good { color: var(--good); }
+@media (max-width: 980px) { .mc-design, .mc-launch, .mc-track, .mc-obs { grid-template-columns: 1fr; } }

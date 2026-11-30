@@ -23,6 +23,8 @@ import { shareApp, shopApp, mailApp, settingsApp, checkQuests, updatePosts } fro
 import { atlasApp } from './apps/atlas.js';
 import { scriptsApp } from './apps/scripts.js';
 import { logbookApp } from './apps/logbook.js';
+import { missionApp } from './apps/mission.js';
+import * as SAT from './space.js';
 import { initAchievements } from './achievements.js';
 import { toggleSpotlight, toggleNotifications } from './os-extras.js';
 import { usage, fmtBytes } from './storage.js';
@@ -118,6 +120,7 @@ function buildOS() {
   registerApp('shop', shopApp);
   registerApp('scripts', scriptsApp);
   registerApp('logbook', logbookApp);
+  registerApp('mission', missionApp);
   registerApp('mail', mailApp);
   registerApp('settings', settingsApp);
   renderDock();
@@ -169,6 +172,8 @@ function spotActions() {
     { title: 'Park the mount', keys: 'park mount', when: () => night() && S.canGoto(), run: () => S.park() },
     { title: 'Red night-vision mode', keys: 'red night vision', run: () => { PREFS.nightMode = !PREFS.nightMode; G.s.settings.nightMode = PREFS.nightMode; document.body.classList.toggle('nightmode', PREFS.nightMode); } },
     { title: 'Pause menu', keys: 'pause menu quit', run: () => pauseMenu() },
+    { title: 'Mission Control (satellites)', keys: 'satellite space launch rocket cubesat orbit', run: () => openApp('mission') },
+    { title: 'Satellite tracker', keys: 'satellite pass track starlink sky', run: () => openApp('mission', { tab: 'tracker' }) },
   ];
 }
 
@@ -207,7 +212,7 @@ function buildMenubar(el) {
   el.append(mb.logo, mb.app, mb.menus, mb.look, mb.status, h('div', { class: 'mb-spacer' }), mb.warp, mb.coop, mb.money, mb.night, mb.batt, mb.search, mb.clock);
   on('warp', (w) => mb.warp.querySelectorAll('.mb-w[data-w]').forEach((b) => b.classList.toggle('on', +b.dataset.w === w)));
   on('money', (m) => { updateMenubar(); if (m && Math.abs(m.delta) >= 1) { const f = h('div', { class: 'money-float ' + (m.delta > 0 ? 'pos' : 'neg') }, (m.delta > 0 ? '+' : '−') + money(Math.abs(m.delta))); mb.money.append(f); setTimeout(() => f.remove(), 1600); } });
-  document.addEventListener('appfocus', (e) => { const def = { capture: 'AstroCap', planetarium: 'SkyChart', framing: 'Framing', guide: 'GuideMaster', tonight: 'Tonight', weather: 'Weather', atlas: 'Atlas', files: 'Files', stacker: 'DeepStack', pixellab: 'PixelLab', share: 'StarShare', shop: 'AstroMart', mail: 'Mail', settings: 'Settings', scripts: 'Scripts', logbook: 'Logbook' }; mb.app.textContent = def[e.detail] || 'Finder'; });
+  document.addEventListener('appfocus', (e) => { const def = { capture: 'AstroCap', planetarium: 'SkyChart', framing: 'Framing', guide: 'GuideMaster', tonight: 'Tonight', weather: 'Weather', atlas: 'Atlas', files: 'Files', stacker: 'DeepStack', pixellab: 'PixelLab', share: 'StarShare', shop: 'AstroMart', mail: 'Mail', settings: 'Settings', scripts: 'Scripts', logbook: 'Logbook', mission: 'Mission Control' }; mb.app.textContent = def[e.detail] || 'Finder'; });
   updateMenubar();
 }
 let ffActive = false;
@@ -295,17 +300,20 @@ function loop() {
     }
     try { S.tick(dt); } catch (e) { reportError(e); }
   }
-  if (now - lastUI > 250) { lastUI = now; try { updateMenubar(); updateWidget(); S.refreshBodyTarget(); updateAudio(); } catch (e) { reportError(e); } }
+  if (now - lastUI > 250) { lastUI = now; try { updateMenubar(); updateWidget(); S.refreshBodyTarget(); updateAudio(); SAT.tick(); } catch (e) { reportError(e); } }
   setTimeout(loop, 33);
 }
 setInterval(() => save(), 20000);
 // earnings from the global StarShare community (likes & print sales by other players)
 setInterval(() => { if (G.s && G.s.mode) syncEarnings().then((r) => { if (r && r.amount) toast(`🌍 StarShare community: +${money(r.amount)} from likes & print sales`, 'good', 7000); }).catch(() => {}); }, 300000);
 window.addEventListener('beforeunload', () => save(true));
+// everyone's satellites: refresh the shared sky now and then, retry uploads that failed offline
+setInterval(() => { if (G.s) { SAT.syncSky(); SAT.flushPending(); } }, 60000);
+setTimeout(() => SAT.syncSky(true), 4000);
 
 armAudio();
 window.addEventListener('fl-prefs', () => applyVolumes());
 setBodyLookup((name) => (G.s && G.s.location ? S.bodyInfo(name) : null));
-window.__dbg = { S, G, RT, A, MP, IM, LOC, openApp, showField, hideField };
+window.__dbg = { S, G, RT, A, MP, IM, LOC, SAT, openApp, showField, hideField };
 main().catch((e) => { console.error(e); say('Failed to start: ' + e.message); });
 void emit;

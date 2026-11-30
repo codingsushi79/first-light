@@ -368,7 +368,7 @@ async function renderFrame(r, opts = {}) {
       const bx = u * cs + v * sn, by = -u * sn + v * cs; // in "base" orientation (x=west, y=south)
       const xi = (-bx * scale / 3600) * A.D2R, eta = (-by * scale / 3600) * A.D2R;
       const p = A.tanDeproject(ctr.ra, ctr.dec, xi, eta);
-      const aa = A.radec2altaz(p.ra, p.dec, lstMid, r.env.lat);
+      const aa = r.space ? { alt: 90, az: 0 } : A.radec2altaz(p.ra, p.dec, lstMid, r.env.lat);
       altG[j * GX + i] = aa.alt; azG[j * GX + i] = aa.az;
     }
   }
@@ -396,12 +396,12 @@ async function renderFrame(r, opts = {}) {
       const alt = altG[q], az = azG[q];
       const X = A.airmass(Math.max(alt, 0.5));
       // natural sky + light pollution dome
-      const natural = A.magToNL(21.95) * (0.4 + 0.6 * X);
-      const lpZen = Math.max(0, A.magToNL(loc.sqm) - A.magToNL(21.95));
+      const natural = r.space ? A.magToNL(loc.sqm) : A.magToNL(21.95) * (0.4 + 0.6 * X);
+      const lpZen = r.space ? 0 : Math.max(0, A.magToNL(loc.sqm) - A.magToNL(21.95));
       const lpDir = 1 + loc.lpStrength * Math.pow(Math.max(0, Math.cos((az - loc.lpAz) * A.D2R)), 2) * Math.exp(-Math.max(alt, 0) / 18);
       const lp = lpZen * Math.pow(X, 0.75) * lpDir;
-      const moon = env.moonAlt > -2 ? A.moonSkyNL(env.moonPhase, env.moonAlt, alt, sepAA(alt, az, env.moonAlt, env.moonAz)) : 0;
-      const tw = A.twilightNL(env.sunAlt, sepAA(alt, az, env.sunAlt, env.sunAz));
+      const moon = !r.space && env.moonAlt > -2 ? A.moonSkyNL(env.moonPhase, env.moonAlt, alt, sepAA(alt, az, env.moonAlt, env.moonAz)) : 0;
+      const tw = r.space ? 0 : A.twilightNL(env.sunAlt, sepAA(alt, az, env.sunAlt, env.sunAz));
       const cloudGlow = env.clouds > 0 ? env.clouds * (lpZen * 2.2 + natural * 0.3) : 0;
       const haze = (1 - env.transp) * (lpZen * 1.2 + moon * 0.6);
       // colors (relative band weights)
@@ -411,7 +411,7 @@ async function renderFrame(r, opts = {}) {
         // nL -> V mag/arcsec² -> photons/s/cm²/arcsec² per band
         skyGrid[c][q] = PHI0 * Math.pow(10, -0.4 * A.nlToMag(Math.max(nl, 1e-3)));
       }
-      groundGrid[q] = alt < horizonAlt(loc, az) ? 1 : 0;
+      groundGrid[q] = !r.space && alt < horizonAlt(loc, az) ? 1 : 0;
     }
   }
 
@@ -420,7 +420,7 @@ async function renderFrame(r, opts = {}) {
   const flt = r.filter || { cont: [1, 1, 1], skyCont: [1, 1, 1], ha: 1, oiii: 1, sii: 1, broadband: true };
   const broadband = flt.cont[0] > 0.3 || flt.cont[1] > 0.3 || flt.cont[2] > 0.3;
   const haF = cam.haFactor ?? 1;
-  const ext = [0.11, 0.17, 0.27]; // extinction coeff mag/airmass per band
+  const ext = r.space ? [0, 0, 0] : [0.11, 0.17, 0.27]; // extinction coeff mag/airmass per band
   const objE = [];
   for (let c = 0; c < nc; c++) objE.push(new Float32Array(N));
   if (R) {
@@ -475,7 +475,7 @@ async function renderFrame(r, opts = {}) {
 
   mark('aurora');
   // --- planets, the Moon, Galilean moons (true positions, phases, surfaces) ---
-  if (!isDarkish && !usePanel && objE[0] && ((r.bodies && r.bodies.length) || (r.meteors && r.meteors.length))) {
+  if (!isDarkish && !usePanel && objE[0] && ((r.bodies && r.bodies.length) || (r.meteors && r.meteors.length) || (r.sats && r.sats.length))) {
     const yOff = g.offY / (r.roi ? 1 : k);
     const rotOf = (p) => (r.rot + p[2]) * A.D2R;
     const toPix = (ra, dec, p) => {
@@ -521,6 +521,32 @@ async function renderFrame(r, opts = {}) {
         }
       }
       out.meteors++;
+    }
+    // other players' (and your own) satellites: sunlight reflected off panels, deposited along the track.
+    // Energy per segment = flux × time spent on it, so slow, high satellites leave brighter lines.
+    out.sats = [];
+    for (const st of r.sats || []) {
+      let drawn = false;
+      for (let i = 1; i < st.pts.length; i++) {
+        const a = st.pts[i - 1], b = st.pts[i]; const mag = Math.min(a[2], b[2]); if (mag > 30) continue;
+        const fm = (a[3] + b[3]) / 2, dt = Math.max(0, (b[3] - a[3]) * t);
+        const p0 = toPix(a[0], a[1], pathAt(r.path, a[3])), p1 = toPix(b[0], b[1], pathAt(r.path, b[3]));
+        const inF = (p) => p[0] > -4 && p[0] < W + 4 && p[1] > -4 && p[1] < H + 4;
+        if (!inF(p0) && !inF(p1)) continue;
+        const ma = a[2] > 30 ? b[2] : a[2], mb = b[2] > 30 ? a[2] : b[2];
+        const flux = 0.5 * (Math.pow(10, -0.4 * ma) + Math.pow(10, -0.4 * mb));
+        const tr = transAt(Math.max(0, Math.min(W - 1, (p0[0] + p1[0]) / 2)), Math.max(0, Math.min(H - 1, (p0[1] + p1[1]) / 2)));
+        const tot = PHI0 * flux * area * throughput * dt * tr / (r.roi ? 1 : k * k);
+        const len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]); const nPts = Math.ceil(len * 1.5) + 2;
+        const sunCol = [1.0, 0.96, 0.88];
+        for (let c = 0; c < nc; c++) {
+          const e = tot * (mono ? (flt ? (flt.cont[0] + flt.cont[1] + flt.cont[2]) / 3 : 1) * cam.qe : sunCol[c] * (flt ? flt.cont[c] : 1) * qeBand[c]);
+          if (len < 1) { const xi = Math.round(p0[0]), yi = Math.round(p0[1]); if (xi >= 0 && yi >= 0 && xi < W && yi < H) objE[c][yi * W + xi] += e; }
+          else drawLine(objE[c], W, H, p0[0], p0[1], p1[0], p1[1], e / nPts, 1);
+        }
+        drawn = true; void fm;
+      }
+      if (drawn) out.sats.push({ name: st.name, owner: st.owner, mine: st.mine, debris: st.debris });
     }
     if (r.bodies && r.bodies.length) out.bodies = drawBodies(objE, r.bodies, {
       W, H, nc, mono, scale, flt: r.filter, qeBand, qe: cam.qe, photons: area * throughput * t / (r.roi ? 1 : k * k), toPix, pixToEN, zenDir, pathAt: (f) => pathAt(r.path, f),
@@ -604,7 +630,7 @@ async function renderFrame(r, opts = {}) {
   const flatField = makeFlatField(r, W, H, g);
 
   // --- satellites & planes (random) ---
-  if (r.type === 'light' && !isDarkish && objE[0] && env.sunAlt < -12) {
+  if (r.type === 'light' && !isDarkish && objE[0] && env.sunAlt < -12 && !r.space) {
     const fovDeg2 = (W * scale / 3600) * (H * scale / 3600);
     const lam = Math.min(4, 0.0009 * fovDeg2 * t / 60 * (env.sunAlt > -24 ? 3 : 1) + 0.0003 * t);
     let nSat = 0; { let L = Math.exp(-lam), p = 1; do { nSat++; p *= rand(); } while (p > L); nSat--; }
@@ -645,6 +671,17 @@ async function renderFrame(r, opts = {}) {
   const darkMap = new Float32Array(N).fill(darkRate * t);
   for (const [i, a] of hot) darkMap[i] += a * t;
   if (ampGlow) { const tf = ampGlow * t * Math.pow(2, (temp - 25) / 8); for (let y = 0; y < H; y++) { const dy = Math.min(y, H - y) / H, ey = Math.exp(-dy * 22) * 0.3; for (let x = 0; x < W; x++) { const dx = Math.min(x, W - x) / W; darkMap[y * W + x] += tf * (Math.exp(-dx * 18) * 0.7 + ey) * Math.exp(-Math.min(dx, dy) * 10); } } }
+  // cosmic rays above the atmosphere (many more inside the South Atlantic Anomaly): dots, worms & tracks
+  if (r.space && r.type !== 'bias') {
+    const cmA = (W * g.pixEff * k / 1e4) * (H * g.pixEff * k / 1e4); // sensor area, cm²
+    const nHits = Math.min(60000, Math.round(cmA * t * (r.space.cosmic || 1) * (0.8 + 0.4 * rand())));
+    for (let i = 0; i < nHits; i++) {
+      const x0 = rand() * W, y0 = rand() * H, th = rand() * Math.PI * 2, L = rand() < 0.75 ? rand() * 2 : rand() * 14 / Math.sqrt(k);
+      const e = (300 + 4000 * Math.pow(rand(), 3)) / Math.max(1, k * k); // one sensor pixel averaged into a k×k render pixel
+      drawLine(darkMap, W, H, x0, y0, x0 + Math.cos(th) * L, y0 + Math.sin(th) * L, e / (Math.ceil(L * 1.5) + 2), 1);
+    }
+    out.cosmics = nHits;
+  }
   // bilinear grid lookup tables
   const gxI = new Int32Array(W), gxU = new Float32Array(W);
   for (let x = 0; x < W; x++) { const gx = (x / (W - 1)) * (GX - 1); gxI[x] = Math.min(GX - 2, Math.floor(gx)); gxU[x] = gx - gxI[x]; }
@@ -1117,7 +1154,7 @@ self.onmessage = async (e) => {
       const hist = histogram(fr);
       let peakFrac = 0; for (const a of fr.data) for (let i = 0; i < a.length; i++) if (a[i] > peakFrac) peakFrac = a[i];
       peakFrac = (peakFrac - fr.pedestal) / Math.max(1, fr.maxADU - fr.pedestal);
-      const res = { W: fr.W, H: fr.H, nc: fr.nc, stats, preview: pv, thumb, hist, maxADU: fr.maxADU, trailPx: fr.trailPx || 0, warnings: fr.warnings, scale: fr.scale, bodies: fr.bodies || [], meteors: fr.meteors || 0, peakFrac, timing: fr.timing };
+      const res = { W: fr.W, H: fr.H, nc: fr.nc, stats, preview: pv, thumb, hist, maxADU: fr.maxADU, trailPx: fr.trailPx || 0, warnings: fr.warnings, scale: fr.scale, bodies: fr.bodies || [], meteors: fr.meteors || 0, sats: fr.sats || [], cosmics: fr.cosmics || 0, peakFrac, timing: fr.timing };
       const tr = [pv.rgba.buffer]; if (thumb) tr.push(thumb.rgba.buffer);
       if (args.live) { const lv = liveAdd(args.recipe, fr, args.live === 'reset'); res.live = { n: lv.n, preview: preview(lv.fr, { linked: args.linked }) }; tr.push(res.live.preview.rgba.buffer); }
       if (args.wantData) { res.data = fr.data.map((a) => a.slice()); tr.push(...res.data.map((a) => a.buffer)); }

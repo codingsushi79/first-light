@@ -67,6 +67,31 @@ millisecond frames). DeepStack → *Planetary videos* keeps the sharpest frames 
 PixelLab's **wavelets** bring the detail out. Low planets suffer atmospheric dispersion — use an ADC
 or *RGB align*.
 
+## New in 0.5: satellites — your own space programme
+Open **Mission Control** on the laptop (🛰 in the dock).
+- **Research** a 51-node tech tree paid for with the money your photos earn: CubeSat buses (1U → 3U → 6U → 12U),
+  ESPA smallsats, medium and large buses, up to Hubble-class and 4 m “Great Observatory” spacecraft — plus solar
+  power, attitude control (magnetorquers → reaction wheels → star trackers → CMGs → Fine Guidance Sensors), radios
+  (UHF → S-band → X-band → laser), propulsion, thermal control, telescopes, commercial payloads and launch contracts.
+- **Design** spacecraft with live mass, volume and power budgets, downlink rate, pointing accuracy & jitter, sensor
+  temperature, design life, unit cost and predicted brightness, drawn as a schematic.
+- **Launch** on a rideshare, small, medium, heavy or super heavy-lift rocket. Pick altitude, inclination (sun-synchronous
+  orbits precess correctly), orbital planes and Walker phasing; buy insurance or expedite the build; watch the launch
+  webcast. Rockets fail sometimes.
+- **Operate** the fleet: constellations deploy as a bright “train” and spread out, electric thrusters raise orbits,
+  drag pulls low satellites down, satellites die, crowded shells cause collisions that make debris, and you can
+  de-orbit at end of life. IoT, Earth-imaging and broadband payloads earn money (broadband needs big constellations).
+- **A shared sky.** Every career satellite is registered with the StarShare server and orbits in *every* player’s sky:
+  it glides across the 3D sky after dusk, flares when a panel catches the Sun, and streaks through other players’
+  exposures — the more everyone launches, the more trails everyone gets (kappa-sigma stacking rejects them).
+  Dark coatings and sunshade visors make yours fainter. The **Tracker** shows passes, ground tracks and a live sky plot.
+  Sandbox launches stay in your own sky.
+- **Space telescopes.** Put one of *your own* cameras on a satellite with a telescope — it flies with the satellite, so
+  you no longer own it. Then image from orbit: no clouds, seeing, light pollution or moonlight, but Earth blocks the
+  target for part of every orbit, the Sun and Moon must be avoided, cosmic rays pepper every frame (worse in the South
+  Atlantic Anomaly), radiation slowly adds hot pixels, and the radio limits how many frames you can downlink a day.
+  Frames land in Files → *Low Earth orbit* and stack like any others.
+
 ## New in 0.4: the observing field
 - **Real-looking gear in 3D.** Every mount family is modelled: ball heads, star trackers on wedges, alt-az
   mounts, German equatorials with counterweights, harmonic mounts and observatory piers. Each comes in brand
@@ -98,7 +123,7 @@ or *RGB align*.
   window snapping on the laptop; frames now render at 2048 px (Settings: up to 4096).
 
 ## StarShare server
-`server/` is the global StarShare API (Vercel serverless function + Postgres). Deploy it with
+`server/` is the global StarShare API (Vercel serverless function + Postgres) — shared images and everyone's satellites. Deploy it with
 `vercel deploy --prod` from that folder after setting `DATABASE_URL` in the Vercel project; the
 schema is created automatically. The game talks to `https://first-light-starshare.vercel.app`
 (change `API` in `web/js/starshare-net.js` for your own deployment).
@@ -138,5 +163,5 @@ Blue Marble), d3-celestial (Hipparcos-based stars, constellations, Milky Way out
 Push a version tag and GitHub Actions builds macOS (arm64 + x64), Windows and Linux and publishes a release:
 
 ```bash
-git tag v0.5.0 && git push origin v0.5.0
+git tag v0.6.0 && git push origin v0.6.0
 ```

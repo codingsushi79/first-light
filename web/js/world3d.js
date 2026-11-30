@@ -8,6 +8,7 @@ import { GEAR, horizonAlt, rigInfo } from './gear.js';
 import { G, on, off } from './state.js';
 import * as S from './session.js';
 import * as MET from './meteors.js';
+import * as SAT from './space.js';
 import { makeNoise, mulberry32, hashStr, smoothstep } from './util.js';
 import * as MD from './models.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -775,6 +776,7 @@ export class World {
       g.attributes.position.needsUpdate = g.attributes.color.needsUpdate = g.attributes.mag.needsUpdate = true;
     }
     this.updateMeteors(lim);
+    if (this.starMat) this.updateSats();
     // 50 mm binoculars gather ~4 magnitudes more than a dark-adapted eye
     const limEff = lim + 4.2 * zoomK * (1 - env.clouds * 0.6);
     if (this.starMat) { this.starMat.uniforms.limMag.value = limEff; this.starMat.uniforms.time.value = t; this.starMat.uniforms.seeing.value = env.seeing * (1 - zoomK * 0.8); }
@@ -851,6 +853,34 @@ export class World {
       col.setXYZ(i * 2, 0, 0, 0); col.setXYZ(i * 2 + 1, m.e.col[0] * br, m.e.col[1] * br, m.e.col[2] * br);
     }
     pos.needsUpdate = col.needsUpdate = true;
+  }
+  // satellites: every player's spacecraft, propagated in real time — sunlit ones glide across the sky after
+  // dusk and before dawn, vanish into Earth's shadow, flare when a panel catches the Sun
+  updateSats() {
+    const MAX = 5000;
+    if (!this.satPts) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX * 3), 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAX * 3), 3));
+      geo.setAttribute('mag', new THREE.BufferAttribute(new Float32Array(MAX).fill(99), 1));
+      this.satPts = new THREE.Points(geo, this.starMat); this.satPts.frustumCulled = false; this.satPts.renderOrder = -6;
+      this.celestial.add(this.satPts);
+    }
+    const now = performance.now(); if (this._satT && now - this._satT < 40) return; this._satT = now;
+    const loc = S.locNow(); if (!loc) return;
+    const env = S.envAt(G.s.time); const geo = this.satPts.geometry;
+    if (env.sunAlt > -3) { geo.setDrawRange(0, 0); this.satsVisible = []; return; }
+    const vis = SAT.visibleFrom(loc.lat, loc.lon, G.s.time, MAX); this.satsVisible = vis;
+    const P = geo.attributes.position, C = geo.attributes.color, M = geo.attributes.mag;
+    const tag = this.showConst;
+    for (let i = 0; i < vis.length; i++) {
+      const v = vis[i], e = eqVec(v.ra, v.dec).multiplyScalar(SKY_R - 6);
+      P.setXYZ(i, e.x, e.y, e.z);
+      if (tag && v.mine) C.setXYZ(i, 1, 0.78, 0.35); else if (v.debris) C.setXYZ(i, 0.9, 0.85, 0.8); else C.setXYZ(i, 0.95, 0.96, 1);
+      M.setX(i, v.mag + env.clouds * 2.5);
+    }
+    geo.setDrawRange(0, vis.length);
+    P.needsUpdate = C.needsUpdate = M.needsUpdate = true;
   }
   // screen position of a sky direction (for HUD markers); null when behind the camera
   projectAltAz(alt, az) {

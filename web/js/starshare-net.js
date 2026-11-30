@@ -16,6 +16,7 @@ async function req(method, path, body, needAuth = true) {
   if (!r.ok) throw new Error(j.error || `StarShare server error (${r.status})`);
   return j;
 }
+export const apiReq = (method, path, body, needAuth = true) => req(method, path, body, needAuth);
 export async function register() {
   const name = (PREFS.name || '').trim() || `Observer${Math.floor(Math.random() * 9000 + 1000)}`;
   const r = await fetch(API + '/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
