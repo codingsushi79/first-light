@@ -578,7 +578,10 @@ body.in-field .toasts { right: 344px; }
 .kv.good b { color: var(--good); } .kv.bad b { color: #ff8a8a; } .kv.warn b { color: var(--warn); }
 /* research tree */
 .mc-rndtop { margin-bottom: 8px; }
-.mc-tree { overflow: auto; border: 1px solid var(--line); border-radius: 9px; background: radial-gradient(ellipse at 30% 20%, #101a30, #06080e 70%); max-height: calc(100% - 150px); min-height: 300px; }
+.mc-rnd { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 10px; height: 100%; min-height: 360px; }
+.mc-rndl { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.mc-tree { overflow: auto; flex: 1; min-height: 0; border: 1px solid var(--line); border-radius: 9px; background: radial-gradient(ellipse at 30% 20%, #101a30, #06080e 70%); }
+.mc-node.sel { outline: 2px solid #ffd98a; outline-offset: 1px; }
 .mc-treein { position: relative; }
 .mc-links { position: absolute; inset: 0; pointer-events: none; }
 .mc-links path { fill: none; stroke: #2a3546; stroke-width: 1.4; } .mc-links path.ready { stroke: #3b78f0; } .mc-links path.done { stroke: #2f9b67; }
@@ -590,7 +593,8 @@ body.in-field .toasts { right: 344px; }
 .mc-node.avail { border-color: #3b78f0; background: #13233f; box-shadow: 0 0 10px #3b78f033; } .mc-node.avail .mc-nc { color: #9cc1ff; }
 .mc-node.locked { opacity: .55; }
 .mc-node:hover { filter: brightness(1.25); }
-.mc-detail { margin-top: 10px; }
+.mc-detail { margin: 0; overflow: auto; align-self: stretch; }
+.mc-detail .btn { margin-top: 8px; width: 100%; }
 /* designer */
 .mc-design { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(340px, 1.2fr); gap: 14px; }
 .mc-dform { display: flex; flex-direction: column; gap: 6px; }
@@ -633,4 +637,4 @@ body.in-field .toasts { right: 344px; }
 .mc-cast { width: 100%; height: 340px; display: block; border-radius: 8px; background: #000; }
 .mc-tl { max-height: 120px; overflow: auto; margin-top: 8px; font-size: 12px; }
 .mc-tli { padding: 2px 0; } .mc-tli.bad { color: #ff9b9b; } .mc-tli.good { color: var(--good); }
-@media (max-width: 980px) { .mc-design, .mc-launch, .mc-track, .mc-obs { grid-template-columns: 1fr; } }
+@media (max-width: 980px) { .mc-design, .mc-launch, .mc-track, .mc-obs { grid-template-columns: 1fr; } .mc-rnd { grid-template-columns: minmax(0, 1fr) 210px; } }

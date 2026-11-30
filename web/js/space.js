@@ -160,7 +160,11 @@ export const TECH_DESC = {
 // ------------------------------------------------------------------ state
 export function sp() {
   const s = G.s; if (!s) return null;
-  if (!s.space) s.space = { tech: TECH.filter((t) => t.cost === 0).map((t) => t.id), designs: [], missions: [], groups: [], log: [], day: Math.floor(s.time / DAY), down: { day: -1, used: {} }, stats: { launched: 0, sats: 0, failed: 0, collisions: 0, frames: 0, revenue: 0 }, seq: 1 };
+  if (!s.space) s.space = { tech: TECH.filter((t) => t.cost === 0).map((t) => t.id), designs: [], missions: [], groups: [], log: [], day: Math.floor(s.time / DAY), down: { day: -1, used: {} }, stats: { launched: 0, sats: 0, failed: 0, collisions: 0, frames: 0, revenue: 0 }, seq: 1, v: 2 };
+  if (!s.space.v) { // 0.5.0 saves: single satellites were wrongly dropped low and left "raising orbit"
+    for (const g of s.space.groups) if (g.n === 1 && g.insertAlt < g.alt) { g.insertAlt = g.alt; g.raiseDays = 0; }
+    s.space.v = 2;
+  }
   return s.space;
 }
 export const has = (id) => !id || (sp() && sp().tech.includes(id));
@@ -556,7 +560,7 @@ function doLaunch(m) {
       const t = (m.launchAt - EPOCH) / 1000; const rt = rates(alt, 0);
       raan = 0; u0 = A.norm360(A.lst(m.launchAt, LOC.backyard.lon) - (rt.uDot + rt.raanDot) * t * R2D);
     }
-    const raise = pr.raise && alt > 450 && alt < 2000;
+    const raise = pr.raise && ok > 1 && !lv.perKg && lv.id !== 'lv_small' && alt > 450 && alt < 2000;
     const g = {
       id: uid(), mine: true, owner: 'you', name: m.name, design: d, cls: BUS[d.bus].cls, kind: 'sat', n: ok, planes: Math.max(1, Math.min(ok, m.plan.planes || 1)), phasing: m.plan.phasing || 1,
       alt, inc, raan, u0, insertAlt: raise ? Math.max(300, alt - 220) : alt, raiseDays: raise ? (pr.id === 'pr_chem' ? 3 : 12 + Math.round((alt - 300) / 40)) : 0,
@@ -577,9 +581,9 @@ function doLaunch(m) {
 
 // ------------------------------------------------------------------ operations (run as sim time passes)
 let lastCheck = 0;
-export function tick() {
+export function tick(force = false) {
   const s = G.s && G.s.space; if (!s || G.guest) return;
-  if (Math.abs(G.s.time - lastCheck) < 1000) return; lastCheck = G.s.time;
+  if (!force && Math.abs(G.s.time - lastCheck) < 1000) return; lastCheck = G.s.time;
   for (const m of s.missions.slice()) if (G.s.time >= m.launchAt && m.status === 'integration') { s.missions = s.missions.filter((x) => x !== m); (s.history = s.history || []).unshift(m); if (s.history.length > 60) s.history.length = 60; doLaunch(m); }
   const today = Math.floor(G.s.time / DAY);
   if (today > s.day) { const from = s.day + 1; s.day = today; for (let d = Math.max(from, today - 2000); d <= today; d++) daily(d); emit('space'); save(); }

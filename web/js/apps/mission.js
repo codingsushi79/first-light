@@ -1,6 +1,6 @@
 // Mission Control — the space programme: R&D tree, spacecraft designer, launch contracts, fleet
 // operations, a live satellite tracker for the shared sky, and your own space telescopes.
-import { h, toast, select, confirmDlg, dialog, promptDlg } from '../wm.js';
+import { h, toast, select, confirmDlg, dialog, promptDlg, renderDock } from '../wm.js';
 import { lineChart } from '../components.js';
 import * as A from '../astro.js';
 import { G, on, off, emit, save, fmtDate, fmtTime, isSandbox, idbSet } from '../state.js';
@@ -15,6 +15,9 @@ import { uid, mulberry32, hashStr } from '../util.js';
 
 const DAY = 86400000;
 let BRIGHT = [];
+const signed = (n) => { const r = Math.round(n); return r > 0 ? '+' + money(r) : r < 0 ? '−' + money(-r) : money(0); };
+// space-telescope runs live outside the window, so switching tabs (or closing the app) doesn't lose them
+const RUNS = {};
 const ICON = `<svg viewBox="0 0 40 40"><defs><linearGradient id="gmc" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b2a4e"/><stop offset="1" stop-color="#05070f"/></linearGradient></defs><rect width="40" height="40" rx="9" fill="url(#gmc)"/><circle cx="20" cy="20" r="12" fill="none" stroke="#3d6bb3" stroke-width="1.2" stroke-dasharray="2 2"/><rect x="16.5" y="16.5" width="7" height="7" rx="1" fill="#e8c46a" transform="rotate(-30 20 20)"/><rect x="5" y="17" width="9" height="6" fill="#2f6bd8" stroke="#9cc1ff" stroke-width=".6" transform="rotate(-30 20 20)"/><rect x="26" y="17" width="9" height="6" fill="#2f6bd8" stroke="#9cc1ff" stroke-width=".6" transform="rotate(-30 20 20)"/><circle cx="31" cy="9" r="1.4" fill="#fff"/></svg>`;
 
 // ---------------------------------------------------------------- world map (Blue Marble by day, Black Marble by night)
@@ -147,14 +150,15 @@ function webcast(m) {
     const lv = SAT.LV[m.plan.lv]; const fail = m.status === 'failure' || m.status === 'partial';
     const cv = h('canvas', { class: 'mc-cast' }); const tl = h('div', { class: 'mc-tl' });
     const ov = h('div', { class: 'modal-ov' }); const box = h('div', { class: 'modal mc-castbox' }, h('div', { class: 'modal-title' }, `🔴 LIVE · ${lv.name} · ${m.name}`), cv, tl);
-    const done = h('button', { class: 'btn primary', disabled: true, onclick: () => { ov.remove(); cancelAnimationFrame(raf); resolve(); } }, 'Close');
-    box.append(h('div', { class: 'modal-btns' }, h('button', { class: 'btn', onclick: () => { t = 1e9; } }, 'Skip to result'), done)); ov.append(box); document.body.append(ov);
+    const done = h('button', { class: 'btn primary', onclick: () => { ov.remove(); cancelAnimationFrame(raf); resolve(); } }, 'Close');
+    const skip = h('button', { class: 'btn', onclick: () => { t = Math.max(t, fail ? failAt + 0.05 : 42.5); skip.disabled = true; } }, 'Skip to result');
+    box.append(h('div', { class: 'modal-btns' }, skip, done)); ov.append(box); document.body.append(ov);
     const ev = [[0, 'Liftoff'], [8, 'Max-Q'], [16, 'Main engine cut-off'], [18, 'Stage separation'], [22, 'Fairing jettison'], [34, 'Second-stage cut-off — orbit'], [40, `Payload deploy${m.plan.n > 1 ? ` (${m.plan.n})` : ''}`]];
-    const failAt = fail ? ev[Math.min(ev.length - 2, Math.max(0, m.failPhase))][0] + 1.5 : 1e9;
+    const failAt = fail ? ev[Math.min(ev.length - 2, Math.max(0, m.failPhase))][0] + 1.5 : Infinity;
     let t = -6, last = performance.now(), raf = 0; const parts = []; const rng = mulberry32(hashStr(m.id));
     const shown = new Set();
     const step = () => {
-      const now = performance.now(); t += (now - last) / 1000 * (t < 0 ? 1.2 : 1.5); last = now;
+      const now = performance.now(); t = Math.min(t + (now - last) / 1000 * (t < 0 ? 1.2 : 1.5), 46); last = now;
       const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 600, H = cv.clientHeight || 300; cv.width = W * dpr; cv.height = H * dpr;
       const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
       const tt = Math.min(t, failAt, 44); const alt = tt > 0 ? 0.5 * tt * tt * 0.22 : 0; // km-ish
@@ -162,31 +166,36 @@ function webcast(m) {
       sky.addColorStop(0, `rgb(${Math.round(40 * (1 - k))},${Math.round(90 * (1 - k))},${Math.round(160 * (1 - k) + 8)})`); sky.addColorStop(1, `rgb(${Math.round(120 * (1 - k))},${Math.round(160 * (1 - k))},${Math.round(200 * (1 - k) + 10)})`);
       g.fillStyle = sky; g.fillRect(0, 0, W, H);
       if (k > 0.5) for (let i = 0; i < 60; i++) { const r = mulberry32(i * 31)(); g.fillStyle = `rgba(255,255,255,${(k - 0.5) * 1.6 * r})`; g.fillRect((i * 97) % W, (i * 53) % H, 1, 1); }
-      const groundY = H - 30 + alt * 6; if (groundY < H + 40) { g.fillStyle = '#3a4a32'; g.fillRect(0, groundY, W, H); g.fillStyle = '#777'; g.fillRect(W / 2 - 30, groundY - 70, 8, 70); }
-      const rx = W / 2 + Math.min(80, tt > 10 ? (tt - 10) * 3 : 0), ry = Math.max(60, H - 100 - Math.min(H - 160, alt * 6));
+      // the camera follows the rocket once it climbs past the middle of the frame
+      const worldY = H - 100 - alt * 6, cam = Math.max(0, H * 0.45 - worldY);
+      const groundY = H - 30 + cam; if (groundY < H + 40) { g.fillStyle = '#3a4a32'; g.fillRect(0, groundY, W, H); g.fillStyle = '#777'; g.fillRect(W / 2 - 30, groundY - 70, 8, 70); }
+      const rx = W / 2 + Math.min(W * 0.18, tt > 10 ? (tt - 10) * 3 : 0), ry = worldY + cam;
       const exploded = t > failAt;
       if (!exploded) {
         const stage2 = tt > 18; const len = stage2 ? 40 : 90;
         g.save(); g.translate(rx, ry); g.rotate(Math.min(0.5, tt > 10 ? (tt - 10) * 0.02 : 0));
         g.fillStyle = '#eef0f3'; g.fillRect(-6, -len, 12, len); g.fillStyle = tt > 22 ? '#ccd' : '#fff'; g.beginPath(); g.moveTo(-7, -len); g.quadraticCurveTo(0, -len - (tt > 22 ? 8 : 24), 7, -len); g.fill();
         if (!stage2) { g.fillStyle = '#222'; g.fillRect(-6, -30, 12, 4); }
-        if (t > 0 && tt < 34) { for (let i = 0; i < 3; i++) parts.push({ x: rx + (rng() - 0.5) * 6, y: ry + 4, vx: (rng() - 0.5) * 30, vy: 60 + rng() * 80, life: 1 }); const fl = g.createLinearGradient(0, 0, 0, 50 + rng() * 15); fl.addColorStop(0, '#fff8d0'); fl.addColorStop(0.3, '#ffb347'); fl.addColorStop(1, 'rgba(255,90,20,0)'); g.fillStyle = fl; g.beginPath(); g.moveTo(-5, 0); g.lineTo(5, 0); g.lineTo(0, 55 + rng() * 15); g.fill(); }
+        if (t > 0 && tt < 34) { for (let i = 0; i < 3; i++) parts.push({ x: rx + (rng() - 0.5) * 6, y: ry + 4 - cam, vx: (rng() - 0.5) * 30, vy: 60 + rng() * 80, life: 1 }); const fl = g.createLinearGradient(0, 0, 0, 50 + rng() * 15); fl.addColorStop(0, '#fff8d0'); fl.addColorStop(0.3, '#ffb347'); fl.addColorStop(1, 'rgba(255,90,20,0)'); g.fillStyle = fl; g.beginPath(); g.moveTo(-5, 0); g.lineTo(5, 0); g.lineTo(0, 55 + rng() * 15); g.fill(); }
         g.restore();
-      } else { for (let i = 0; i < 12; i++) parts.push({ x: rx, y: ry, vx: (rng() - 0.5) * 220, vy: (rng() - 0.5) * 220, life: 1.4, fire: true }); }
-      for (const p of parts) { p.x += p.vx / 60; p.y += p.vy / 60; p.life -= 1 / 60; g.fillStyle = p.fire ? `rgba(255,${Math.round(120 + 100 * p.life)},40,${Math.max(0, p.life)})` : `rgba(220,220,220,${Math.max(0, p.life * 0.35)})`; g.beginPath(); g.arc(p.x, p.y, p.fire ? 3 : 5 * (2 - p.life), 0, 7); g.fill(); }
+      } else if (!shown.has('boom')) { shown.add('boom'); for (let i = 0; i < 90; i++) parts.push({ x: rx, y: ry - cam, vx: (rng() - 0.5) * 220, vy: (rng() - 0.5) * 220, life: 1.4, fire: true }); }
+      for (const p of parts) { p.x += p.vx / 60; p.y += p.vy / 60; p.life -= 1 / 60; g.fillStyle = p.fire ? `rgba(255,${Math.round(120 + 100 * p.life)},40,${Math.max(0, p.life)})` : `rgba(220,220,220,${Math.max(0, p.life * 0.35)})`; g.beginPath(); g.arc(p.x, p.y + cam, p.fire ? 3 : 5 * (2 - p.life), 0, 7); g.fill(); }
       for (let i = parts.length - 1; i >= 0; i--) if (parts[i].life <= 0) parts.splice(i, 1);
       g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect(8, 8, 200, 54); g.fillStyle = '#fff'; g.font = '12px ui-monospace, monospace';
-      g.fillText(`T${t < 0 ? '−' : '+'}${Math.abs(Math.floor(t)).toString().padStart(2, '0')} s`, 16, 26);
+      const tShow = Math.min(t, failAt, 44);
+      g.fillText(`T${tShow < 0 ? '−' : '+'}${Math.abs(Math.floor(tShow)).toString().padStart(2, '0')} s`, 16, 26);
       g.fillText(`ALT ${(alt).toFixed(1)} km   VEL ${(tt > 0 ? Math.min(7.6, tt * tt * 0.006 + tt * 0.02) : 0).toFixed(2)} km/s`, 16, 44);
       for (const [te, lab] of ev) if (t >= te && !shown.has(te) && te < failAt) { shown.add(te); tl.prepend(h('div', { class: 'mc-tli' }, h('b', {}, `T+${te}s`), ' ', lab)); }
-      if (exploded && !shown.has('x')) { shown.add('x'); tl.prepend(h('div', { class: 'mc-tli bad' }, h('b', {}, `T+${Math.round(failAt)}s`), ' Anomaly — vehicle lost.' + (m.status === 'partial' ? ' (Other launches of this contract succeeded.)' : ''))); done.disabled = false; }
-      if (!exploded && t > 42 && !shown.has('ok')) { shown.add('ok'); tl.prepend(h('div', { class: 'mc-tli good' }, h('b', {}, 'Nominal'), ` ${m.plan.n > 1 ? m.plan.n + ' satellites' : 'Spacecraft'} separated. Signal acquired.`)); done.disabled = false; }
+      if (exploded && !shown.has('x')) { shown.add('x'); tl.prepend(h('div', { class: 'mc-tli bad' }, h('b', {}, `T+${Math.round(failAt)}s`), ' Anomaly — vehicle lost.' + (m.status === 'partial' ? ' (Other launches of this contract succeeded.)' : ''))); skip.disabled = true; }
+      if (!exploded && t > 42 && !shown.has('ok')) { shown.add('ok'); tl.prepend(h('div', { class: 'mc-tli good' }, h('b', {}, 'Nominal'), ` ${m.plan.n > 1 ? m.plan.n + ' satellites' : 'Spacecraft'} separated. Signal acquired.`)); skip.disabled = true; }
       raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
   });
 }
-on('launch', (m) => { if (document.querySelector('.mc-root')) webcast(m); else toast(m.status === 'success' ? `🚀 ${m.name} launched successfully!` : m.status === 'partial' ? `🚀 ${m.name}: partial success.` : `💥 ${m.name}: launch failure.`, m.status === 'failure' ? 'bad' : 'good', 8000); });
+let castQueue = Promise.resolve();
+on('space', () => { try { renderDock(); } catch { /* dock not built yet */ } });
+on('launch', (m) => { if (document.querySelector('.mc-root')) castQueue = castQueue.then(() => webcast(m)); else toast(m.status === 'success' ? `🚀 ${m.name} launched successfully!` : m.status === 'partial' ? `🚀 ${m.name}: partial success.` : `💥 ${m.name}: launch failure.`, m.status === 'failure' ? 'bad' : 'good', 8000); });
 
 // ---------------------------------------------------------------- the app
 export const missionApp = {
@@ -197,6 +206,7 @@ export const missionApp = {
     const s = SAT.sp();
     let tab = arg && arg.tab ? arg.tab : (s.groups.length || s.missions.length ? 'overview' : 'overview');
     let selGroup = null, selDesign = s.designs[0] ? s.designs[0].id : null, draft = null, plan = null, teleId = null, timer = null, tickFn = null;
+    let lastTab = null, selTech = null, treeScroll = { left: 0, top: 0 };
     const side = h('div', { class: 'mc-side' }), head = h('div', { class: 'mc-head' }), main = h('div', { class: 'mc-main' });
     body.append(h('div', { class: 'mc-root' }, side, h('div', { class: 'mc-right' }, head, main)));
     const TABS = [['overview', 'Overview', '◉'], ['rnd', 'Research', '⚗'], ['design', 'Design', '✎'], ['launch', 'Launch', '🚀'], ['fleet', 'Fleet', '🛰'], ['tracker', 'Tracker', '◎'], ['observe', 'Space telescope', '🔭'], ['log', 'Mission log', '☰']];
@@ -207,21 +217,23 @@ export const missionApp = {
       for (const [id, lab, ic] of TABS) side.append(h('div', { class: 'mc-tab' + (tab === id ? ' on' : ''), onclick: () => { tab = id; render(); } }, h('span', { class: 'mc-ti' }, ic), lab,
         id === 'launch' && s.missions.length ? h('span', { class: 'mc-badge' }, s.missions.length) : null));
       const c = SAT.skyCount();
-      side.append(h('div', { class: 'mc-sidefoot small muted' }, `Shared sky: ${c.total.toLocaleString()} objects`, h('br'), `${c.others.toLocaleString()} from other players`, h('br'), SAT.SKY.error === 'offline' ? '⚠ offline — cached' : SAT.SKY.fetched ? `synced ${Math.max(0, Math.round((Date.now() - SAT.SKY.fetched) / 60000))} min ago` : 'syncing…'));
+      side.append(h('div', { class: 'mc-sidefoot small muted' }, `Shared sky: ${c.total.toLocaleString()} object${c.total === 1 ? '' : 's'}`, h('br'), `${c.others.toLocaleString()} from other players`, h('br'), SAT.SKY.error === 'offline' ? '⚠ offline — cached' : SAT.SKY.fetched ? `synced ${Math.max(0, Math.round((Date.now() - SAT.SKY.fetched) / 60000))} min ago` : 'syncing…'));
     }
     function renderHead() {
       const eco = SAT.economy(); const c = SAT.skyCount();
       head.innerHTML = '';
       const chip = (k, v, cls = '') => h('div', { class: 'mc-chip ' + cls }, h('span', {}, k), h('b', {}, v));
-      head.append(chip('Funds', isSandbox() ? '∞' : money(G.s.money)), chip('Your satellites', c.mine.toLocaleString()), chip('Net / day', (eco.net >= 0 ? '+' : '−') + money(Math.abs(eco.net)), eco.net >= 0 ? 'good' : 'bad'),
+      head.append(chip('Funds', isSandbox() ? '∞' : money(G.s.money)), chip('Your satellites', c.mine.toLocaleString()), chip('Net / day', signed(eco.net), Math.round(eco.net) > 0 ? 'good' : Math.round(eco.net) < 0 ? 'bad' : ''),
         chip('Researched', `${s.tech.length}/${SAT.TECH.length}`), chip('Sim date', fmtDate(G.s.time, LOC.backyard.tz)));
       if (ro()) head.append(h('div', { class: 'mc-chip warn' }, h('span', {}, 'Co-op'), h('b', {}, 'view only')));
       if (isSandbox()) head.append(h('div', { class: 'mc-chip' }, h('span', {}, 'Sandbox'), h('b', {}, 'local sky only')));
     }
     function render() {
       clearInterval(timer); timer = null; tickFn = null;
-      renderSide(); renderHead(); main.innerHTML = ''; main.scrollTop = 0;
+      const keep = tab === lastTab ? main.scrollTop : 0; lastTab = tab;
+      renderSide(); renderHead(); main.innerHTML = '';
       ({ overview, rnd, design, launch, fleet, tracker, observe, log })[tab](main);
+      main.scrollTop = keep;
       if (tickFn) timer = setInterval(() => { try { tickFn(); } catch (e) { console.warn(e); } }, 1000);
     }
     const card = (title, ...kids) => h('div', { class: 'card mc-card' }, title ? h('h3', {}, title) : null, ...kids);
@@ -248,9 +260,9 @@ export const missionApp = {
           !s.designs.length ? h('button', { class: 'btn primary', onclick: () => { tab = 'design'; render(); } }, 'Design your first satellite →') : null),
         card('Upcoming launches', next.length ? h('div', {}, ...next.slice(0, 5).map((m) => h('div', { class: 'mc-mrow' }, h('b', {}, m.name), h('span', { class: 'muted small' }, ` ${m.plan.n}× · ${SAT.LV[m.plan.lv].name}`), h('div', { class: 'small' }, `T−${Math.max(0, (m.launchAt - G.s.time) / DAY).toFixed(1)} days · ${fmtDate(m.launchAt, home.tz)}`), meter(1 - (m.launchAt - G.s.time) / (m.launchAt - m.signed))))) : h('div', { class: 'muted small' }, 'Nothing on the manifest.'),
           h('button', { class: 'btn small', onclick: () => { tab = 'launch'; render(); } }, 'Launch manifest →')),
-        card('Business', kv('Services revenue', money(eco.revenue) + '/day'), kv('Ground stations & ops', '−' + money(eco.ops) + '/day'), kv('Net', (eco.net >= 0 ? '+' : '−') + money(Math.abs(eco.net)) + '/day', eco.net >= 0 ? 'good' : 'bad'),
+        card('Business', kv('Services revenue', money(eco.revenue) + '/day'), kv('Ground stations & ops', signed(-eco.ops) + '/day'), kv('Net', signed(eco.net) + '/day', Math.round(eco.net) > 0 ? 'good' : Math.round(eco.net) < 0 ? 'bad' : ''),
           ...eco.services.map((v) => h('div', { class: 'small muted' }, `${v.name}: ${v.sats} sats · coverage ${Math.round(v.cover * 100)}% → ${money(v.revenue)}/day${v.capped ? ' (market saturated)' : ''}`)),
-          kv('Lifetime net', ((s.stats.revenue || 0) < 0 ? '−' : '') + money(Math.abs(s.stats.revenue || 0)))),
+          kv('Lifetime net', signed(s.stats.revenue || 0))),
         card('The sky we share', kv('Objects in orbit (all players)', c.total.toLocaleString()), kv('Yours', `${c.mine.toLocaleString()} (${c.total ? Math.round((c.mine / c.total) * 100) : 0}%)`), kv('Other players’', c.others.toLocaleString()), kv('Debris', c.debris.toLocaleString(), c.debris ? 'warn' : ''),
           h('div', { class: 'small', style: { marginTop: '6px' } }, `At dusk tonight from your backyard: `, h('b', {}, `${vis.length} sunlit satellites`), ` above 20° (${visMine} yours, ${eye} naked-eye).`),
           h('div', { class: 'small muted' }, 'Every career satellite orbits in every player’s sky and can streak through their exposures. Dark coatings and visors make yours fainter.'),
@@ -277,10 +289,12 @@ export const missionApp = {
         p.setAttribute('d', `M${x0},${y0} C${x0 + 30},${y0} ${x1 - 30},${y1} ${x1},${y1}`); p.setAttribute('class', (SAT.has(rq) ? (SAT.has(t.id) ? 'done' : 'ready') : 'locked') + (SAT.TECHS[rq].branch !== t.branch ? ' cross' : '')); svg.append(p);
       }
       const detail = h('div', { class: 'card mc-detail' }, h('div', { class: 'muted small' }, 'Click a technology for details. Green = researched, blue = available now.'));
+      wrap.addEventListener('scroll', () => { treeScroll = { left: wrap.scrollLeft, top: wrap.scrollTop }; });
       for (const t of SAT.TECH) {
         const done = SAT.has(t.id), avail = SAT.canResearch(t);
-        const n = h('div', { class: 'mc-node' + (done ? ' done' : avail ? ' avail' : ' locked'), style: { left: pos[t.id].x + 'px', top: pos[t.id].y + 'px' }, title: SAT.TECH_DESC[t.id] || '', onclick: () => showT(t) },
+        const n = h('div', { class: 'mc-node' + (done ? ' done' : avail ? ' avail' : ' locked'), style: { left: pos[t.id].x + 'px', top: pos[t.id].y + 'px' }, title: SAT.TECH_DESC[t.id] || '', onclick: () => { selTech = t.id; showT(t); canvasEl.querySelectorAll('.mc-node.sel').forEach((x) => x.classList.remove('sel')); n.classList.add('sel'); } },
           h('div', { class: 'mc-nn' }, t.name), h('div', { class: 'mc-nc' }, done ? '✓ researched' : t.cost ? money(t.cost) : 'free'));
+        if (t.id === selTech) n.classList.add('sel');
         canvasEl.append(n);
       }
       function showT(t) {
@@ -293,7 +307,10 @@ export const missionApp = {
           done ? h('div', { class: 'good' }, '✓ Researched') : h('button', { class: 'btn primary', disabled: !avail || ro() || (!isSandbox() && G.s.money < t.cost), onclick: () => { const r = SAT.research(t.id); if (r.error) toast(r.error, 'warn'); else { toast(`🔬 ${t.name} researched.`, 'good'); render(); } } }, `Research for ${money(t.cost)}`));
       }
       wrap.append(canvasEl);
-      el.append(h('div', { class: 'mc-rndtop' }, h('div', { class: 'small muted' }, 'Every spacecraft part and rocket contract is a technology. Research costs money earned from your photos — and from satellite services once you have some.')), wrap, detail);
+      el.append(h('div', { class: 'mc-rnd' }, h('div', { class: 'mc-rndl' }, h('div', { class: 'mc-rndtop small muted' }, 'Every spacecraft part and rocket contract is a technology, paid for with money from your photos (and satellite services later). Blue ones can be researched now.'), wrap), detail));
+      const first = (selTech && SAT.TECHS[selTech]) || SAT.TECH.find((t) => SAT.canResearch(t));
+      if (first) showT(first);
+      wrap.scrollLeft = treeScroll.left; wrap.scrollTop = treeScroll.top;
     }
 
     // ------------------------------------------------ design
@@ -354,9 +371,13 @@ export const missionApp = {
 
     // ------------------------------------------------ launch
     function launch(el) {
-      const designs = s.designs.filter((d) => SAT.evalDesign(d).ok);
-      const manifest = h('div', {});
+      const evs = new Map(s.designs.map((d) => [d.id, SAT.evalDesign(d)]));
+      const designs = s.designs.filter((d) => evs.get(d.id).ok);
+      const manifest = h('div', {}); let manKey = '';
       const renderManifest = () => {
+        // redraw only when something visible changed, so its buttons stay clickable
+        const key = [G.s.mode, Math.floor(G.s.time / 600000), (s.history || []).length, ...s.missions.map((m) => m.id)].join('|');
+        if (key === manKey) return; manKey = key;
         manifest.innerHTML = '';
         manifest.append(h('div', { class: 'mc-sec' }, 'Launch manifest'));
         if (!s.missions.length) manifest.append(h('div', { class: 'muted small' }, 'No launches booked.'));
@@ -366,11 +387,27 @@ export const missionApp = {
           manifest.append(h('div', { class: 'mc-mrow' }, h('b', {}, m.name), h('span', { class: 'muted small' }, ` · ${m.plan.n}× · ${SAT.LV[m.plan.lv].name} · ${Math.round(m.plan.alt)} km`),
             h('div', { class: 'small' }, `${stage} · T−${Math.max(0, left).toFixed(1)} days (${fmtDate(m.launchAt, LOC.backyard.tz)})${m.plan.insure ? ' · insured' : ''}`), meter(1 - left / total)));
         }
+        const next = [...s.missions].sort((a, b) => a.launchAt - b.launchAt)[0];
+        if (next && !ro()) {
+          if (G.s.mode === 'day') manifest.append(h('button', { class: 'btn small', onclick: async () => {
+            const days = Math.ceil((next.launchAt - G.s.time) / DAY);
+            if (days > 1 && !(await confirmDlg('Skip ahead', `Stay home for ${days} days until ${next.name} launches?`, 'Skip ahead'))) return;
+            for (let i = 0; i < 400 && G.s.mode === 'day' && G.s.time < next.launchAt; i++) S.skipDay();
+            SAT.tick(true); render();
+          } }, `⏭ Skip ahead to launch day (${Math.max(0, Math.ceil((next.launchAt - G.s.time) / DAY))} d)`));
+          else manifest.append(h('div', { class: 'small muted' }, 'Launches happen as the nights go by.'));
+        }
         const hist = (s.history || []).slice(0, 8);
         if (hist.length) { manifest.append(h('div', { class: 'mc-sec' }, 'Past launches')); for (const m of hist) manifest.append(h('div', { class: 'small mc-hist ' + m.status }, `${fmtDate(m.launchAt, LOC.backyard.tz)} · ${m.name} · ${m.plan.n}× · ${SAT.LV[m.plan.lv].name} — `, h('b', {}, m.status === 'success' ? 'success' : m.status === 'partial' ? 'partial failure' : 'failure'), m.status !== 'success' ? h('button', { class: 'btn tiny', onclick: () => webcast(m) }, 'Replay') : null)); }
       };
       renderManifest();
-      if (!designs.length) { el.append(card('Book a launch', h('div', { class: 'muted' }, 'You need a valid satellite design first.'), h('button', { class: 'btn primary', onclick: () => { tab = 'design'; render(); } }, 'Open the designer →')), manifest); tickFn = renderManifest; return; }
+      if (!designs.length) {
+        const why = s.designs.map((d) => h('div', { class: 'mc-mrow' }, h('b', {}, d.name), h('div', { class: 'mc-err' }, '✕ ' + evs.get(d.id).errors[0]),
+          h('button', { class: 'btn tiny', onclick: () => { draft = JSON.parse(JSON.stringify(d)); selDesign = d.id; tab = 'design'; render(); } }, 'Fix in designer')));
+        el.append(h('div', { class: 'mc-launch' }, card('Book a launch', h('div', { class: 'muted' }, s.designs.length ? 'None of your designs can fly as they are:' : 'Design a satellite first.'), ...why,
+          h('button', { class: 'btn primary', onclick: () => { tab = 'design'; render(); } }, 'Open the designer →')), h('div', {}, manifest)));
+        tickFn = renderManifest; return;
+      }
       if (!plan || !designs.find((d) => d.id === plan.design)) plan = { design: (designs.find((d) => d.id === selDesign) || designs[0]).id, n: 1, lv: 'lv_ride', fixed: 'sso525', alt: 525, inc: 'sso', planes: 1, phasing: 1, ltan: 'day', insure: false, rush: false };
       const d = designs.find((x) => x.id === plan.design); const ev = SAT.evalDesign(d);
       if (d.camera) plan.n = 1;
@@ -416,7 +453,8 @@ export const missionApp = {
           const r = SAT.signContract(d, { ...plan, name: d.name }); if (r.error) toast(r.error, 'warn'); else { toast(`✍️ Contract signed — launch in ${q.days} days.`, 'good'); render(); }
         } }, `Sign contract — ${money(q.total)}`));
       el.append(h('div', { class: 'mc-launch' },
-        h('div', {}, card('Payload', h('div', { class: 'mc-f' }, h('label', {}, 'Design'), select(designs.map((x) => [x.id, `${x.name} — ${money(SAT.evalDesign(x).cost)}`]), plan.design, (v) => { plan.design = v; selDesign = v; re(); })),
+        h('div', {}, card('Payload', h('div', { class: 'mc-f' }, h('label', {}, 'Design'), select(designs.map((x) => [x.id, `${x.name} — ${money(evs.get(x.id).cost)}`]), plan.design, (v) => { plan.design = v; selDesign = v; re(); })),
+          s.designs.length > designs.length ? h('div', { class: 'small muted' }, `${s.designs.length - designs.length} design${s.designs.length - designs.length > 1 ? 's' : ''} can’t fly right now (fix ${s.designs.length - designs.length > 1 ? 'them' : 'it'} in the designer).`) : null,
           h('div', { class: 'mc-f' }, h('label', {}, 'How many'), h('input', { class: 'inp num', type: 'number', min: 1, max: d.camera ? 1 : 400, value: plan.n, disabled: !!d.camera, onchange: (e) => { plan.n = Math.max(1, Math.min(d.camera ? 1 : 400, +e.target.value | 0)); plan.planes = Math.min(plan.planes, plan.n); re(); } }),
             h('div', { class: 'small muted' }, d.camera ? 'Carries your camera — just one.' : `${SAT.fmtKg(ev.mass)} each · ${SAT.fmtKg(ev.mass * plan.n)} total`))),
           card('Rocket', lvCards), card('Orbit', orbitBox, info)),
@@ -534,7 +572,8 @@ export const missionApp = {
         const left = SAT.downlinkLeft(g); const used = g.ev.mbDay * 1e6 - left;
         status.append(kv('Spacecraft', `${g.name} · ${Math.round(sp.alt)} km`), kv('Over', `${Math.abs(sp.lat).toFixed(1)}°${sp.lat >= 0 ? 'N' : 'S'} ${Math.abs(sp.lon).toFixed(1)}°${sp.lon >= 0 ? 'E' : 'W'} · ${sp.lit ? 'sunlit' : 'in Earth’s shadow'}${sp.alt < 1500 && sp.lat > -50 && sp.lat < 0 && sp.lon > -90 && sp.lon < 40 ? ' · ⚠ South Atlantic Anomaly' : ''}`),
           kv('Instrument', `${so.name} + ${cam.name}`), kv('Field', `${fovW.toFixed(2)}° × ${fovH.toFixed(2)}° · ${scale.toFixed(2)}″/px`), kv('Sensor', `${g.ev.temp.toFixed(0)} °C`), kv('Downlink today', `${fmtBytes(used)} of ${g.ev.mbDay >= 1e5 ? '∞' : fmtBytes(g.ev.mbDay * 1e6)}`), meter(g.ev.mbDay >= 1e5 ? 0 : used / (g.ev.mbDay * 1e6)));
-        if (tgt) { const pc = SAT.pointingCheck(g, tgt.ra, tgt.dec, t); const vm = SAT.visWindowMin(g, tgt.ra, tgt.dec, t); status.append(pc.error ? h('div', { class: 'mc-err' }, '✕ ' + pc.error) : h('div', { class: 'small good' }, `✓ Target clear of Sun (${pc.sSep.toFixed(0)}°) & Moon (${pc.mSep.toFixed(0)}°) · visible ${vm.toFixed(0)} of every ${SAT.periodMin(sp.alt).toFixed(0)} min (Earth blocks the rest)`)); }
+        const T0 = G.s.space.obsTarget || tgt;
+        if (T0) { const pc = SAT.pointingCheck(g, T0.ra, T0.dec, t); const vm = SAT.visWindowMin(g, T0.ra, T0.dec, t); status.append(pc.error ? h('div', { class: 'mc-err' }, '✕ ' + pc.error) : h('div', { class: 'small good' }, `✓ Target clear of Sun (${pc.sSep.toFixed(0)}°) & Moon (${pc.mSep.toFixed(0)}°) · visible ${vm.toFixed(0)} of every ${SAT.periodMin(sp.alt).toFixed(0)} min (Earth blocks the rest)`)); }
       };
       const tIn = h('input', { class: 'inp', placeholder: 'Target: M51, NGC 7000, Jupiter…', value: tgt ? tgt.name : '', onkeydown: (e) => { e.stopPropagation(); if (e.key === 'Enter') resolveT(); } });
       async function resolveT() {
@@ -545,20 +584,26 @@ export const missionApp = {
       }
       const field = (lab, inp) => h('div', { class: 'mc-f' }, h('label', {}, lab), inp);
       const gainIn = cam.type === 'dslr' ? select(cam.isos.map((i) => [i, 'ISO ' + i]), P.gain, (v) => { P.gain = +v; save(); }) : h('input', { class: 'inp num', type: 'number', min: 0, max: cam.gainMax, step: 10, value: P.gain, onchange: (e) => { P.gain = Math.max(0, Math.min(cam.gainMax, +e.target.value | 0)); save(); } });
-      let running = false, abort = false;
-      const runBtn = h('button', { class: 'btn primary big', disabled: ro(), onclick: () => (running ? (abort = true) : run()) }, '▶ Uplink plan & expose');
-      const say = (m, cls = '') => logEl.prepend(h('div', { class: 'small ' + cls }, m));
+      const R = RUNS[g.id] || (RUNS[g.id] = { running: false, abort: false, log: [], thumbs: [], preview: null, ui: null });
+      const runBtn = h('button', { class: 'btn primary big', disabled: ro(), onclick: () => { if (R.running) { R.abort = true; runBtn.textContent = 'Stopping after this frame…'; runBtn.disabled = true; } else run(); } }, '▶ Uplink plan & expose');
+      const setBtn = () => { const b = R.ui && R.ui.runBtn; if (!b) return; b.disabled = ro() || (R.running && R.abort); b.textContent = R.running ? (R.abort ? 'Stopping after this frame…' : '■ Stop') : '▶ Uplink plan & expose'; b.classList.toggle('danger', R.running); };
+      for (const [m, cls] of R.log) logEl.append(h('div', { class: 'small ' + cls }, m));
+      for (const url of R.thumbs) thumbs.append(h('img', { src: url }));
+      R.ui = { logEl, thumbs, prev, runBtn, renderStatus };
+      if (R.preview) requestAnimationFrame(() => { try { rgbaToCanvas(R.preview, prev); } catch { /* optional */ } });
+      const say = (m, cls = '') => { R.log.unshift([m, cls]); if (R.log.length > 150) R.log.length = 150; const u = R.ui; if (u && u.logEl.isConnected) u.logEl.prepend(h('div', { class: 'small ' + cls }, m)); };
       async function run() {
+        if (R.running) return;
         const T = G.s.space.obsTarget || tgt;
         if (P.type === 'light' && !T) { toast('Pick a target first.', 'warn'); return; }
-        running = true; abort = false; runBtn.textContent = '■ Stop'; runBtn.classList.add('danger');
+        R.running = true; R.abort = false; setBtn();
         const tz = LOC.backyard.tz; const day = Math.floor(G.s.time / DAY);
         const sessId = `orbit-${g.id}-${day}`; let sess = G.s.sessions.find((x) => x.id === sessId);
         if (!sess) { sess = { id: sessId, date: day, location: 'orbit', start: SAT.satTime(g), frames: 0, sat: g.name }; G.s.sessions.push(sess); }
         let t = SAT.satTime(g) + 45000; // slew & settle
         say(`Uplinked: ${P.count}× ${P.type} ${P.exp}s${P.filter ? ' · ' + filterLabel(P.filter) : ''}${T && P.type === 'light' ? ' on ' + T.name : ''}.`);
         try {
-          for (let i = 0; i < P.count && !abort; i++) {
+          for (let i = 0; i < P.count && !R.abort; i++) {
             if (P.type === 'light') {
               const pc = SAT.pointingCheck(g, T.ra, T.dec, t); if (pc.error) throw new Error(pc.error);
               const vis = SAT.nextVisible(g, T.ra, T.dec, t, P.exp);
@@ -582,16 +627,17 @@ export const missionApp = {
               stats: { hfr: +res.stats.hfr.toFixed(2), stars: res.stats.stars, median: Math.round(res.stats.median), ecc: +res.stats.ecc.toFixed(2), sat: res.stats.saturated, trail: +res.trailPx.toFixed(1) }, recipe: r, scale: res.scale,
             };
             meta.bytes = frameBytes(meta); G.s.frames.push(meta); G.s.stats.frames++; if (P.type === 'light') G.s.stats.integration += r.exp; sess.frames++; g.frames = (g.frames || 0) + 1; G.s.space.stats.frames = (G.s.space.stats.frames || 0) + 1;
-            if (res.thumb) makeThumb(res.thumb).then((url) => { idbSet('thumb:' + id, url); thumbs.prepend(h('img', { src: url, title: `${meta.target || meta.type} · ${meta.exp}s` })); });
-            if (res.preview) { try { rgbaToCanvas(res.preview, prev); } catch { /* preview optional */ } }
+            if (res.thumb) makeThumb(res.thumb).then((url) => { idbSet('thumb:' + id, url); R.thumbs.unshift(url); if (R.thumbs.length > 40) R.thumbs.length = 40; const u = R.ui; if (u && u.thumbs.isConnected) u.thumbs.prepend(h('img', { src: url, title: `${meta.target || meta.type} · ${meta.exp}s` })); });
+            if (res.preview) { R.preview = res.preview; const u = R.ui; if (u && u.prev.isConnected) { try { rgbaToCanvas(res.preview, u.prev); } catch { /* preview optional */ } } }
             say(`✓ Frame ${i + 1}: ${res.stats.stars} stars · HFR ${res.stats.hfr.toFixed(2)} px${res.cosmics ? ` · ${res.cosmics} cosmic-ray hits` : ''}${res.sats && res.sats.length ? ` · 🛰 ${res.sats.length} satellite trail(s)` : ''}`, 'good');
             emit('spaceframe', { meta, res }); save();
             t += (P.exp + (cam.type === 'dslr' ? 2 : 1)) * 1000; SAT.advanceSatTime(g, t);
-            renderStatus();
+            if (R.ui && R.ui.logEl.isConnected) R.ui.renderStatus();
           }
         } catch (e) { say('✕ ' + (e.message || e), 'warnline'); }
-        running = false; runBtn.textContent = '▶ Uplink plan & expose'; runBtn.classList.remove('danger');
-        say(abort ? 'Plan aborted.' : 'Plan complete. Frames are in Files → Low Earth orbit; stack them in DeepStack.'); renderStatus();
+        const aborted = R.abort; R.running = false; R.abort = false; setBtn();
+        say(aborted ? 'Plan stopped.' : 'Plan complete. Frames are in Files → Low Earth orbit; stack them in DeepStack.');
+        if (R.ui && R.ui.logEl.isConnected) R.ui.renderStatus();
       }
       const types = [['light', 'Light'], ['dark', 'Dark (aperture door shut)'], ['flat', 'Flat (onboard lamp)'], ['bias', 'Bias']];
       el.append(h('div', { class: 'mc-obs' },
@@ -607,7 +653,7 @@ export const missionApp = {
             h('label', { class: 'chk small' }, h('input', { type: 'checkbox', checked: P.dither, onchange: (e) => { P.dither = e.target.checked; save(); } }), 'Dither between frames (helps reject cosmic rays & hot pixels)'),
             h('div', { class: 'small muted' }, `≈ ${fmtBytes(frameBytes({ type: P.type, cam: g.camera, bin: P.bin }))} per frame · sensor ${sensorAt(cam, P.gain).label}`), runBtn)),
         h('div', {}, card('Latest frame', prev, thumbs), card('Spacecraft log', logEl))));
-      renderStatus(); tickFn = () => { if (!running) renderStatus(); };
+      renderStatus(); setBtn(); tickFn = () => { if (!R.running) renderStatus(); };
     }
     function fmtArc(a) { return a >= 3600 ? `${(a / 3600).toFixed(1)}°` : a >= 60 ? `${(a / 60).toFixed(1)}′` : a >= 0.1 ? `${a.toFixed(1)}″` : `${(a * 1000).toFixed(0)} mas`; }
 

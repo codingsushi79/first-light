@@ -866,7 +866,7 @@ export class World {
       this.satPts = new THREE.Points(geo, this.starMat); this.satPts.frustumCulled = false; this.satPts.renderOrder = -6;
       this.celestial.add(this.satPts);
     }
-    const now = performance.now(); if (this._satT && now - this._satT < 40) return; this._satT = now;
+    const now = performance.now(); if (this._satT && now - this._satT < 90) return; this._satT = now;
     const loc = S.locNow(); if (!loc) return;
     const env = S.envAt(G.s.time); const geo = this.satPts.geometry;
     if (env.sunAlt > -3) { geo.setDrawRange(0, 0); this.satsVisible = []; return; }
