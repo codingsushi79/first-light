@@ -9,6 +9,7 @@ import { planetInfo, moonInfo, PLANET_NAMES } from './planets.js';
 import { auroraState, kpSeries } from './aurora.js';
 import { ensureSpace, frameBytes } from './storage.js';
 import * as MET from './meteors.js';
+import * as SAT from './space.js';
 
 export const WARPS = [1, 5, 20, 60, 200, 600];
 export const T = { warp: 1, busy: false, waiters: [], exposure: null, lastFrame: null, guideHist: [], lastGuideT: 0 };
@@ -562,6 +563,11 @@ async function finishExposure() {
     const ri = rig(); const rad = Math.hypot(ri.fovW || 10, ri.fovH || 10) / 2 + 15;
     r.meteors = MET.between(r.t0, r.t0 + r.exp * 1000).filter((m) => A.sep(r.ra, r.dec, m.ra, m.dec) < rad || A.sep(r.ra, r.dec, m.ra2, m.dec2) < rad).map((m) => ({ ...m }));
   }
+  // every player's satellites that crossed the field during the exposure (stored in the recipe so re-renders match)
+  if (r.type === 'light' && !r.capOn && !r.roi && r.sats === undefined) {
+    try { const ri = rig(); r.sats = SAT.streaksFor({ lat: r.env.lat, lon: r.env.lon }, r.t0, r.exp, r.ra, r.dec, Math.hypot(ri.fovW || 1, ri.fovH || 1) / 2 + 0.05); }
+    catch (e) { console.warn('satellite streaks', e); r.sats = []; }
+  }
   // apply disturbances that happened during the exposure
   for (const d of ex.disturb) {
     const fracStart = d.tau / r.exp;
@@ -579,7 +585,7 @@ async function finishExposure() {
       id: r.id, session: night().id, type: r.type, target: r.target, label: r.label, exp: r.exp, gain: r.gain, offset: r.offset, bin: r.bin,
       filter: r.filter ? r.filter.id : null, temp: +r.sensorTemp.toFixed(1), t0: r.t0, loc: G.s.location,
       cam: r.cam.id, optic: r.opt.id, focal: Math.round(r.opt.focal), fstop: +(r.opt.focal / r.opt.D).toFixed(1), quality: r.quality,
-      meteors: res.meteors || 0,
+      meteors: res.meteors || 0, sats: (res.sats || []).map((x) => (x.mine ? '★ ' : '') + x.name + (x.mine ? '' : ` (${x.owner})`)),
       stats: { hfr: +res.stats.hfr.toFixed(2), stars: res.stats.stars, median: Math.round(res.stats.median), ecc: +res.stats.ecc.toFixed(2), sat: res.stats.saturated, trail: +res.trailPx.toFixed(1) },
       recipe: r, scale: res.scale,
     };

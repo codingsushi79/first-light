@@ -17,6 +17,9 @@ function migrate() {
     await sql`create table if not exists reports (post_id uuid references posts(id) on delete cascade, player_id uuid references players(id) on delete cascade, primary key (post_id, player_id))`;
     await sql`create table if not exists like_credits (post_id uuid references posts(id) on delete cascade, player_id uuid references players(id) on delete cascade, primary key (post_id, player_id))`;
     await sql`create table if not exists ledger (id bigserial primary key, player_id uuid references players(id) on delete cascade, amount int not null, reason text, claimed boolean default false, created timestamptz default now())`;
+    // satellites launched by players: one row per launch group (a constellation batch or a debris cloud)
+    await sql`create table if not exists satellites (id uuid primary key default gen_random_uuid(), player_id uuid references players(id) on delete cascade, name text not null, cls text not null, n int not null, planes int default 1, phasing int default 1, alt real not null, inc real not null, raan real not null, u0 real not null, area real not null, albedo real not null, bstar real default 1, insert_alt real, raise_days real default 0, spread_days real default 1, life_days real default 1000, keep real default 0, sail boolean default false, panels real default 0, gone jsonb default '[]'::jsonb, deorbit_real timestamptz, deorbit_alt real, deorbit_days real, created timestamptz default now(), expires timestamptz not null)`;
+    await sql`create index if not exists satellites_expires on satellites (expires)`;
   })().catch((e) => { migrated = null; throw e; }));
 }
 
@@ -138,6 +141,45 @@ async function route(req, res, path) {
       if (ins.length) await sql`update posts set reports = reports + 1, hidden = (reports + 1 >= 3) where id = ${id}`;
       return { ok: true };
     }
+  }
+  // --- satellites: everyone's launches orbit in everyone's sky ---
+  if (method === 'GET' && path === '/satellites') {
+    const rows = await sql`select s.id, s.player_id, pl.name as author, s.name, s.cls, s.n, s.planes, s.phasing, s.alt, s.inc, s.raan, s.u0, s.area, s.albedo, s.bstar, s.insert_alt, s.raise_days, s.spread_days, s.life_days, s.keep, s.sail, s.panels, s.gone, s.deorbit_real, s.deorbit_alt, s.deorbit_days, s.created from satellites s join players pl on pl.id = s.player_id where s.expires > now() order by s.created desc limit 3000`;
+    res.setHeader('Cache-Control', 'public, max-age=60');
+    return { satellites: rows, now: new Date().toISOString() };
+  }
+  if (method === 'POST' && path === '/satellites') {
+    const me = await auth(req);
+    const num = (v, lo, hi, d) => { const x = Number(v); return Number.isFinite(x) ? Math.max(lo, Math.min(hi, x)) : d; };
+    const cls = ['cube', 'small', 'medium', 'large', 'flagship', 'debris'].includes(body.cls) ? body.cls : 'cube';
+    const n = Math.round(num(body.n, 1, 400, 1));
+    const active = await sql`select coalesce(sum(n - jsonb_array_length(gone)), 0)::int as n, (count(*) filter (where created > now() - interval '1 day'))::int as today from satellites where player_id = ${me.id} and expires > now()`;
+    if (active[0].n + n > 3000) bad('Traffic control: at most 3000 satellites per operator', 429);
+    if (active[0].today >= 30) bad('Range safety: at most 30 launches per day', 429);
+    const alt = num(body.alt, 150, 36000, 550), life = num(body.life_days, 1, 1e7, 1000), bstar = num(body.bstar, 0.1, 20, 1);
+    // one simulated day per real hour; long-lived orbits stay up for a (real) year at most
+    const natural = alt > 2000 ? 1e7 : (1.2 * 365.25 * Math.exp((alt - 400) / 58)) / bstar;
+    const hours = Math.min(24 * 365, Math.max(6, Math.min(1e7, (body.keep ? life * num(body.keep, 0, 1, 0) : 0) + natural)));
+    const rows = await sql`insert into satellites (player_id, name, cls, n, planes, phasing, alt, inc, raan, u0, area, albedo, bstar, insert_alt, raise_days, spread_days, life_days, keep, sail, panels, expires)
+      values (${me.id}, ${clean(body.name, 40) || 'Satellite'}, ${cls}, ${n}, ${Math.round(num(body.planes, 1, 400, 1))}, ${Math.round(num(body.phasing, 0, 400, 1))}, ${alt}, ${num(body.inc, 0, 180, 53)}, ${num(body.raan, 0, 360, 0)}, ${num(body.u0, -1e6, 1e6, 0)},
+        ${num(body.area, 0.001, 400, 0.1)}, ${num(body.albedo, 0.01, 1, 0.3)}, ${bstar}, ${num(body.insert_alt, 150, 36000, alt)}, ${num(body.raise_days, 0, 365, 0)}, ${num(body.spread_days, 0.1, 365, 1)}, ${life}, ${num(body.keep, 0, 1, 0)}, ${!!body.sail}, ${num(body.panels, 0, 3, 0)},
+        now() + make_interval(hours => ${Math.round(hours)}))
+      returning id, created`;
+    return { id: rows[0].id, created: rows[0].created };
+  }
+  if ((m = /^\/satellites\/([0-9a-f-]{36})$/.exec(path)) && method === 'POST') {
+    const me = await auth(req);
+    const row = await sql`select id, player_id, n, alt from satellites where id = ${m[1]}`;
+    if (!row.length) bad('Not found', 404);
+    if (row[0].player_id !== me.id) bad('Not your satellite', 403);
+    if (body.gone === 'all') { await sql`update satellites set expires = now() where id = ${m[1]}`; return { ok: true }; }
+    const gone = Array.isArray(body.gone) ? [...new Set(body.gone.map((x) => Math.round(Number(x))).filter((x) => x >= 0 && x < row[0].n))].slice(0, 400) : null;
+    if (gone) await sql`update satellites set gone = ${JSON.stringify(gone)}::jsonb where id = ${m[1]}`;
+    if (body.deorbit_days) {
+      const days = Number(body.deorbit_days) || 10, dalt = Number(body.deorbit_alt) || row[0].alt;
+      await sql`update satellites set deorbit_real = coalesce(deorbit_real, now()), deorbit_alt = ${dalt}, deorbit_days = ${days}, expires = least(expires, now() + make_interval(hours => ${Math.ceil(days) + 1})) where id = ${m[1]}`;
+    }
+    return { ok: true };
   }
   if (method === 'GET' && path === '/me') {
     const me = await auth(req);

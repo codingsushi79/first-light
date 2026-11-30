@@ -141,7 +141,8 @@ let ALL_GEAR_IDS = [];
 export function setAllGearIds(ids) { ALL_GEAR_IDS = ids; }
 export function applySandbox(s) {
   s.money = 1e9;
-  for (const id of ALL_GEAR_IDS) if (!s.inventory.includes(id)) s.inventory.push(id);
+  const inOrbit = new Set((s.space && s.space.lostCams) || []); // cameras bolted into satellites stay gone
+  for (const id of ALL_GEAR_IDS) if (!s.inventory.includes(id) && !inOrbit.has(id)) s.inventory.push(id);
   s.sandbox = s.sandbox || { clearSkies: false };
 }
 export function addMoney(n, why) {

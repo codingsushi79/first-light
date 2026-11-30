@@ -35,7 +35,7 @@ export const ACHIEVEMENTS = [
   ['aurora', 'Northern Lights', 'Photograph an aurora.', 400, (l) => !!l.aurora],
   ['meteor', 'Shooting Star', 'Catch a meteor in a saved light frame.', 250, (l) => !!l.meteor],
   ['sites5', 'Globetrotter', 'Observe from 5 different sites.', 500, (l) => Object.keys(l.sites).length >= 5],
-  ['bortle1', 'Dark Sky Pilgrim', 'Observe under a Bortle 1 sky.', 300, (l) => Object.keys(l.sites).some((id) => LOC[id] && LOC[id].bortle <= 1)],
+  ['bortle1', 'Dark Sky Pilgrim', 'Observe under a Bortle 1 sky.', 300, (l) => Object.keys(l.sites).some((id) => id !== 'orbit' && LOC[id] && LOC[id].bortle <= 1)],
   ['south', 'Southern Skies', 'Observe from south of latitude −20°.', 300, (l) => Object.keys(l.sites).some((id) => LOC[id] && LOC[id].lat < -20)],
   ['int10', 'Photon Collector', '10 hours of total light-frame integration.', 400, (l, s) => s.stats.integration >= 36000],
   ['int50', 'Photon Hoarder', '50 hours of total integration.', 1500, (l, s) => s.stats.integration >= 180000],
@@ -43,6 +43,12 @@ export const ACHIEVEMENTS = [
   ['iotd', 'Image of the Day', 'Win Image of the Day on StarShare.', 0, (l, s) => s.posts.some((p) => p.award === 'Image of the Day')],
   ['nb', 'Hubble Palette', 'Save an SHO narrowband image.', 400, (l, s) => s.finals.some((f) => (f.filter || []).some((x) => x === 'f_sii' || x === 'f_sii3' || x === 'SHO'))],
   ['nights10', 'Regular', 'Spend 10 nights observing.', 300, (l, s) => s.stats.nights >= 10],
+  ['sat-first', 'Ground Control', 'Launch your first satellite.', 500, (l, s) => !!(s.space && s.space.stats.sats > 0)],
+  ['sat-tele', 'Above the Weather', 'Take a light frame with your own space telescope.', 1500, (l) => !!l.spaceFrame],
+  ['sat-photobomb', 'Photobombed', 'Catch one of your own satellites crossing one of your frames.', 300, (l) => !!l.ownTrail],
+  ['sat-50', 'Constellation', 'Have 50 working satellites in orbit at once.', 3000, (l, s) => !!(s.space && s.space.groups.filter((g) => !g.reentered && g.kind !== 'debris').reduce((a, g) => a + g.n - g.gone.length - g.failed.length, 0) >= 50)],
+  ['sat-hubble', 'Hubble’s Heir', 'Launch a 2.4 m (or larger) space telescope.', 20000, (l, s) => !!(s.space && s.space.groups.some((g) => g.optic === 'so_rc2400' || g.optic === 'so_rc4000'))],
+  ['sat-clean', 'Leave No Trace', 'De-orbit one of your satellites on purpose.', 400, (l, s) => !!(s.space && s.space.groups.some((g) => g.deorbit))],
 ];
 
 // Which Messier objects / planets a frame captured
@@ -58,11 +64,14 @@ function framesTargets(meta) {
 }
 
 export function initAchievements() {
-  on('frame', (fr) => {
-    const meta = fr && fr.meta; if (!meta || !meta.id || !G.s.night) return;
+  const onFrame = (fr) => {
+    const meta = fr && fr.meta; if (!meta || !meta.id) return;
     if (meta.type !== 'light' && meta.type !== 'video') return;
-    const l = logbook(); const n = G.s.night;
+    const site = meta.loc || (G.s.night && G.s.night.loc); if (!site) return;
+    const l = logbook(); const n = { loc: site, id: meta.session || (G.s.night && G.s.night.id) || 'x' };
     l.sites[n.loc] = l.sites[n.loc] || G.s.time;
+    if (site === 'orbit' && meta.type === 'light') l.spaceFrame = l.spaceFrame || G.s.time;
+    if ((meta.sats || []).some((x) => x.startsWith('★'))) l.ownTrail = l.ownTrail || G.s.time;
     const { m, b } = framesTargets(meta);
     const tonight = l.nights[n.id] || (l.nights[n.id] = []);
     for (const id of m) { if (!l.messier[id]) l.messier[id] = { t: G.s.time, loc: n.loc }; if (!tonight.includes(id)) tonight.push(id); }
@@ -73,8 +82,9 @@ export function initAchievements() {
     // prune per-night lists to the last 40 nights
     const keys = Object.keys(l.nights); if (keys.length > 40) delete l.nights[keys[0]];
     check();
-  });
-  for (const ev of ['stacked', 'final', 'posted', 'award', 'newday', 'night']) on(ev, () => setTimeout(check, 50));
+  };
+  on('frame', onFrame); on('spaceframe', onFrame);
+  for (const ev of ['stacked', 'final', 'posted', 'award', 'newday', 'night', 'launch', 'space']) on(ev, () => setTimeout(check, 50));
 }
 export function check() {
   if (!G.s || G.guest) return;
