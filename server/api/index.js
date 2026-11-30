@@ -17,9 +17,10 @@ function migrate() {
     await sql`create table if not exists reports (post_id uuid references posts(id) on delete cascade, player_id uuid references players(id) on delete cascade, primary key (post_id, player_id))`;
     await sql`create table if not exists like_credits (post_id uuid references posts(id) on delete cascade, player_id uuid references players(id) on delete cascade, primary key (post_id, player_id))`;
     await sql`create table if not exists ledger (id bigserial primary key, player_id uuid references players(id) on delete cascade, amount int not null, reason text, claimed boolean default false, created timestamptz default now())`;
-    // satellites launched by players: one row per launch group (a constellation batch or a debris cloud)
-    await sql`create table if not exists satellites (id uuid primary key default gen_random_uuid(), player_id uuid references players(id) on delete cascade, name text not null, cls text not null, n int not null, planes int default 1, phasing int default 1, alt real not null, inc real not null, raan real not null, u0 real not null, area real not null, albedo real not null, bstar real default 1, insert_alt real, raise_days real default 0, spread_days real default 1, life_days real default 1000, keep real default 0, sail boolean default false, panels real default 0, gone jsonb default '[]'::jsonb, deorbit_real timestamptz, deorbit_alt real, deorbit_days real, created timestamptz default now(), expires timestamptz not null)`;
-    await sql`create index if not exists satellites_expires on satellites (expires)`;
+    // satellites launched by players: one row per launch group (a constellation batch or a debris cloud).
+    // Kept non-fatal so a problem here can never take down the image routes.
+    try { await sql`create table if not exists satellites (id uuid primary key default gen_random_uuid(), player_id uuid references players(id) on delete cascade, name text not null, cls text not null, n int not null, planes int default 1, phasing int default 1, alt real not null, inc real not null, raan real not null, u0 real not null, area real not null, albedo real not null, bstar real default 1, insert_alt real, raise_days real default 0, spread_days real default 1, life_days real default 1000, keep real default 0, sail boolean default false, panels real default 0, gone jsonb default '[]'::jsonb, deorbit_real timestamptz, deorbit_alt real, deorbit_days real, created timestamptz default now(), expires timestamptz not null)`;
+    await sql`create index if not exists satellites_expires on satellites (expires)`; } catch (e) { console.error('satellites migration', e); }
   })().catch((e) => { migrated = null; throw e; }));
 }
 
