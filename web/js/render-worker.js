@@ -12,6 +12,9 @@ const HIPS_DSS = 'CDS/P/DSS2/color', HIPS_MEL = 'CDS/P/Mellinger/color';
 const TILE_MIRROR = 'https://skies.esac.esa.int/DSSColor'; // ESA mirror of DSS2 color HiPS tiles (CORS-enabled)
 const K_OBJ = 0.251;      // photons/s/cm²/arcsec² per band at survey flux F=1 (≈16.5 mag/arcsec²)
 const PHI0 = 1.0e6;       // photons/s/cm² per band for a mag 0 source
+// Satellites cross a pixel in milliseconds, so physically even bright ones barely register in wide-field
+// frames. This gameplay gain (≈6 mag) makes players' satellites leave visible trails in photos.
+const SAT_PHOTO_GAIN = 250;
 const LUT = new Float32Array(256);
 for (let i = 0; i < 256; i++) LUT[i] = Math.pow(i / 255, 2.5);
 
@@ -534,7 +537,7 @@ async function renderFrame(r, opts = {}) {
         const inF = (p) => p[0] > -4 && p[0] < W + 4 && p[1] > -4 && p[1] < H + 4;
         if (!inF(p0) && !inF(p1)) continue;
         const ma = a[2] > 30 ? b[2] : a[2], mb = b[2] > 30 ? a[2] : b[2];
-        const flux = 0.5 * (Math.pow(10, -0.4 * ma) + Math.pow(10, -0.4 * mb));
+        const flux = SAT_PHOTO_GAIN * 0.5 * (Math.pow(10, -0.4 * ma) + Math.pow(10, -0.4 * mb));
         const tr = transAt(Math.max(0, Math.min(W - 1, (p0[0] + p1[0]) / 2)), Math.max(0, Math.min(H - 1, (p0[1] + p1[1]) / 2)));
         const tot = PHI0 * flux * area * throughput * dt * tr / (r.roi ? 1 : k * k);
         const len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]); const nPts = Math.ceil(len * 1.5) + 2;

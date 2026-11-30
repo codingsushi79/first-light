@@ -250,11 +250,14 @@ export function evalDesign(d) {
   if (so && ad.acc > 3600) w.push('Magnetorquers can’t hold a telescope still: expect smeared, randomly pointed frames.');
   if (so && so.focal > 800 && ad.id === 'ad_rw') w.push('Reaction wheels alone jitter by several arcseconds — stars will be soft at this focal length.');
   const lifeDays = bus.life * (pr.keep >= 1 ? 1.2 : 1);
-  const stdMag = magBaseOf(area, albedo) + 5 * Math.log10(1000e3) + 2.5 * Math.log10(Math.PI); // 1000 km, phase 90°
+  const stdMag = magBaseOf(area, albedo) - VIS_BOOST + 5 * Math.log10(1000e3) + 2.5 * Math.log10(Math.PI); // 1000 km, phase 90°
   return { bus, parts, mass, vol, load, gen, cost, area, albedo, stdMag, temp, mbDay: co.mbDay, pointing: { acc: ad.acc, jitter: ad.jitter, drift: ad.drift }, lifeDays, revenue, commercial: com, prop: pr, errors: e, warnings: w, ok: !e.length, buildDays: bus.days + (so ? Math.ceil(so.D / 300) : 0) };
 }
 export const fmtKg = (m) => (m >= 1000 ? `${(m / 1000).toFixed(m >= 10000 ? 0 : 1)} t` : m >= 10 ? `${Math.round(m)} kg` : `${m.toFixed(2)} kg`);
 export const fmtL = (v) => (v >= 1000 ? `${(v / 1000).toFixed(1)} m³` : `${v < 10 ? v.toFixed(2) : Math.round(v)} L`);
+// Gameplay brightness boost (magnitudes) on top of the physical model, so satellites — even CubeSats — show up
+// in photos often enough to matter. Applied at look-time, so it covers everyone's satellites already in orbit.
+export const VIS_BOOST = 3;
 export function magBaseOf(area, albedo) { return -26.74 - 2.5 * Math.log10((2 / 3) * albedo * area / Math.PI); }
 // Magnitude seen from 550 km straight up at a typical twilight phase angle
 export function zenithMag(ev, alt = 550) { return ev.stdMag - 5 * Math.log10(1000 / alt) - 2.5 * Math.log10(phaseFn(60 * D2R) / phaseFn(90 * D2R)); }
@@ -344,7 +347,7 @@ function lookAt(g, k, ms, st, obs, up, sun, out) {
   if (lit <= 0.001) { out.mag = 99; return out; }
   // phase angle at the satellite between the Sun and the observer
   const cph = -(dx * sun[0] + dy * sun[1] + dz * sun[2]) / r; const ph = Math.acos(Math.max(-1, Math.min(1, cph)));
-  let m = g.magBase + 5 * Math.log10(r * 1000) - 2.5 * Math.log10(Math.max(1e-4, phaseFn(ph)) * lit) + glint(g, k, ms);
+  let m = g.magBase - VIS_BOOST + 5 * Math.log10(r * 1000) - 2.5 * Math.log10(Math.max(1e-4, phaseFn(ph)) * lit) + glint(g, k, ms);
   if (st.spread < 1 && g.kind !== 'debris') m -= 1.6 * (1 - st.spread); // "open-book" attitude while raising
   if (up) m += 0.2 * A.airmass(Math.max(el, 0.5));
   out.mag = m; return out;

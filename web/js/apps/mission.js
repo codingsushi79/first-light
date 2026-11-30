@@ -472,7 +472,7 @@ export const missionApp = {
         const alive = g.n - g.gone.length; const alt = g.reentered ? 0 : SAT.groupAlt(g);
         tbl.append(h('tr', { class: g.id === selGroup ? 'active' : '', onclick: () => { selGroup = g.id; render(); } },
           h('td', {}, h('b', {}, g.name)), h('td', {}, g.kind === 'debris' ? 'debris' : SAT.BUS[g.design.bus].name), h('td', {}, `${alive}${g.failed.length ? ` (${g.failed.filter((k) => !g.gone.includes(k)).length} dead)` : ''}`),
-          h('td', {}, g.reentered ? '—' : `${Math.round(alt)} km`), h('td', {}, g.reentered ? 'Re-entered' : SAT.groupPhase(g)), h('td', {}, fmtDate(g.launchSim, LOC.backyard.tz)), h('td', {}, `mag ${(g.magBase + 5 * Math.log10(Math.max(alt, 200) * 1000) + 2.5 * Math.log10(Math.PI * 1.6)).toFixed(1)}`)));
+          h('td', {}, g.reentered ? '—' : `${Math.round(alt)} km`), h('td', {}, g.reentered ? 'Re-entered' : SAT.groupPhase(g)), h('td', {}, fmtDate(g.launchSim, LOC.backyard.tz)), h('td', {}, `mag ${(g.magBase - SAT.VIS_BOOST + 5 * Math.log10(Math.max(alt, 200) * 1000) + 2.5 * Math.log10(Math.PI * 1.6)).toFixed(1)}`)));
       }
       const g = groups.find((x) => x.id === selGroup);
       const chart = h('canvas', { class: 'chart', style: { height: '170px' } });
