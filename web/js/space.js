@@ -112,7 +112,7 @@ export const ALTITUDES = [350, 415, 500, 525, 550, 600, 700, 800, 1000, 1200, 20
 export const INCLINATIONS = [['sso', 'Sun-synchronous'], [53, '53°'], [70, '70°'], [87.9, '87.9° (polar)'], [51.6, '51.6°'], [28.5, '28.5°'], [0, '0° (equatorial)']];
 
 // The tech tree: branch, tier (column position), requirements
-export const BRANCHES = [['bus', 'Structures'], ['power', 'Power'], ['adcs', 'Attitude control'], ['comms', 'Communications'], ['prop', 'Propulsion'], ['thermal', 'Thermal'], ['optics', 'Optics'], ['payload', 'Payloads'], ['mitig', 'Dark & clean skies'], ['launch', 'Launch']];
+export const BRANCHES = [['bus', 'Structures'], ['power', 'Power'], ['adcs', 'Attitude control'], ['comms', 'Communications'], ['prop', 'Propulsion'], ['thermal', 'Thermal'], ['optics', 'Optics'], ['cams', 'Flight cameras'], ['payload', 'Payloads'], ['mitig', 'Dark & clean skies'], ['launch', 'Launch & operations']];
 export const TECH = [
   // structures
   ['bus_1u', 'bus', 0, 0, [], '1U CubeSat bus'], ['bus_3u', 'bus', 1, 3500, ['bus_1u'], '3U CubeSat bus'], ['bus_6u', 'bus', 2, 9000, ['bus_3u', 'ad_rw'], '6U CubeSat bus'],
@@ -135,12 +135,16 @@ export const TECH = [
   ['op_rc150', 'optics', 3, 48000, ['op_mak90', 'ad_st'], '150 mm Ritchey–Chrétien'], ['op_rc300', 'optics', 4, 180000, ['op_rc150', 'bus_small'], '300 mm Ritchey–Chrétien'],
   ['op_c600', 'optics', 5, 600000, ['op_rc300', 'bus_med'], '0.6 m Cassegrain'], ['op_rc1200', 'optics', 6, 1500000, ['op_c600', 'bus_large'], '1.2 m Ritchey–Chrétien'],
   ['op_rc2400', 'optics', 7, 3800000, ['op_rc1200', 'bus_flag'], '2.4 m Ritchey–Chrétien'], ['op_rc4000', 'optics', 8, 8000000, ['op_rc2400', 'bus_giant'], '4 m Ritchey–Chrétien'],
+  // flight cameras (bought in AstroMart once qualified)
+  ['cam_cube', 'cams', 1, 8000, ['bus_3u', 'op_50'], 'Rad-tolerant CubeSat cameras'], ['cam_flight', 'cams', 3, 60000, ['cam_cube', 'th_rad'], 'Space-qualified CMOS'],
+  ['cam_science', 'cams', 5, 400000, ['cam_flight', 'th_cryo'], 'Science-grade CCDs'], ['cam_mosaic', 'cams', 7, 2400000, ['cam_science', 'op_rc1200'], 'Focal-plane mosaics'],
   // payloads
   ['pl_iot', 'payload', 0, 2500, ['co_uhf'], 'IoT receiver'], ['pl_wheel', 'payload', 2, 15000, ['op_mak90'], 'Onboard filter wheel'], ['pl_eo', 'payload', 1, 9000, ['bus_3u', 'co_s'], 'Earth-observation imager'], ['pl_bb', 'payload', 4, 260000, ['bus_small', 'co_x'], 'Broadband transponders'],
   // mitigation
-  ['mt_sail', 'mitig', 0, 1800, ['bus_1u'], 'Drag sail'], ['mt_dark', 'mitig', 1, 7000, ['bus_3u'], 'Dark coating'], ['mt_avoid', 'mitig', 3, 30000, ['pr_cold'], 'Collision avoidance'], ['mt_visor', 'mitig', 4, 60000, ['mt_dark', 'bus_small'], 'Sunshade visors'],
+  ['mt_sail', 'mitig', 0, 1800, ['bus_1u'], 'Drag sail'], ['mt_dark', 'mitig', 1, 7000, ['bus_3u'], 'Dark coating'], ['mt_avoid', 'mitig', 3, 30000, ['pr_cold'], 'Collision avoidance'], ['mt_visor', 'mitig', 4, 60000, ['mt_dark', 'bus_small'], 'Sunshade visors'], ['sv_adr', 'mitig', 5, 180000, ['mt_avoid', 'lv_small'], 'Active debris removal'],
   // launch access
   ['lv_small', 'launch', 2, 12000, ['bus_3u'], 'Dedicated small launch'], ['lv_med', 'launch', 4, 90000, ['lv_small', 'bus_small'], 'Medium-lift contracts'], ['lv_heavy', 'launch', 6, 350000, ['lv_med', 'bus_large'], 'Heavy-lift contracts'], ['lv_super', 'launch', 7, 1000000, ['lv_heavy'], 'Super heavy-lift contracts'],
+  ['sv_robot', 'launch', 3, 90000, ['lv_small', 'ad_st'], 'Robotic servicing'], ['sv_crew', 'launch', 5, 450000, ['sv_robot', 'lv_med'], 'Crewed servicing missions'],
 ].map(([id, branch, tier, cost, req, name]) => ({ id, branch, tier, cost, req, name }));
 export const TECHS = Object.fromEntries(TECH.map((t) => [t.id, t]));
 export const TECH_DESC = {
@@ -154,6 +158,8 @@ export const TECH_DESC = {
   op_50: 'A rugged wide-field lens.', op_135: 'Telephoto for small CubeSats.', op_mak90: 'A folded telescope in 3U.', op_rc150: 'A real astrograph in a 12U.', op_rc300: 'Smallsat telescope.', op_c600: 'A 60 cm primary mirror.', op_rc1200: '1.2 m lightweighted mirror.', op_rc2400: 'Hubble-class mirror.', op_rc4000: 'The biggest monolith a rocket can carry.',
   pl_iot: 'Sell connectivity to things.', pl_wheel: 'LRGB + Hα/OIII/SII filters in orbit.', pl_eo: 'Sell pictures of Earth.', pl_bb: 'Sell internet. Needs a constellation.',
   mt_sail: 'Clean up after yourself.', mt_dark: 'Be kind to astronomers: about 1 mag fainter.', mt_avoid: 'Dodge debris automatically.', mt_visor: 'Shade the brightest parts: another magnitude fainter.',
+  cam_cube: 'Order rad-tolerant CubeSat cameras from AstroMart.', cam_flight: 'Order space-qualified CMOS cameras from AstroMart.', cam_science: 'Order deep-depletion science CCDs from AstroMart.', cam_mosaic: 'Order a 150-megapixel focal-plane mosaic from AstroMart.',
+  sv_adr: 'Chase down debris clouds — yours or anyone’s — and drag fragments into the atmosphere.', sv_robot: 'A robotic servicer docks to repair, re-boost or swap instruments on small satellites.', sv_crew: 'Astronauts visit big observatories: new cameras, repairs, re-boosts.',
   lv_small: 'Book your own rocket.', lv_med: 'Medium-lift launches.', lv_heavy: 'Heavy-lift launches.', lv_super: 'Super heavy-lift launches.',
 };
 
@@ -208,8 +214,10 @@ export function evalDesign(d) {
   const so = d.optic ? SAT_OPTIC[d.optic] : null; const cam = d.camera ? GEAR[d.camera] : null;
   if (so) { add(so.name, so.mass, so.vol, 0.5, so.cost); if (!has(so.tech)) e.push(`${so.name}: not researched.`); if (so.D > bus.maxD) e.push(`A ${so.D} mm aperture doesn’t fit a ${bus.name} (max ${bus.maxD} mm).`); }
   if (cam) {
-    const camLoad = cam.type === 'dslr' ? 3.5 : 2 + (cam.cooled ? 6 : 0);
-    add(`${cam.name} (your camera)`, cam.weight, cam.weight * 1.3, camLoad, 600);
+    const sq = cam.space; // space-qualified: built for vacuum, low power, cold-finger mount
+    const camLoad = sq ? sq.power : cam.type === 'dslr' ? 3.5 : 2 + (cam.cooled ? 6 : 0);
+    add(`${cam.name} (your camera)`, cam.weight, cam.weight * (sq ? 0.8 : 1.3), camLoad, sq ? 150 : 600);
+    if (!sq) w.push(`The ${cam.name} is a ground camera: radiation will add hot pixels quickly and can kill it outright. Space-qualified cameras (Research → Flight cameras) last far longer.`);
     if (!G.s.inventory.includes(cam.id)) e.push(`You no longer own the ${cam.name}.`);
     if (Object.values(G.s.rig).flat().includes(cam.id)) e.push(`The ${cam.name} is mounted on your rig — swap it out first (Field view → Change gear).`);
   }
@@ -242,7 +250,7 @@ export function evalDesign(d) {
   const panelArea = pw.panel * pw.gen(k) / 180 + (d.commercial || []).includes('bb') * 0.012 * k;
   const area = bus.body + panelArea + (so ? (so.D / 1000) ** 2 * 1.5 : 0);
   const mit = new Set(d.mitig || []);
-  const temp = th.temp + (mit.has('mt_dark') ? 3 : 0) + (cam && cam.cooled && th.id !== 'th_passive' ? -8 : 0) + (cam && cam.type === 'dslr' ? 6 : 0);
+  const temp = th.temp + (mit.has('mt_dark') ? 3 : 0) + (cam && cam.cooled && th.id !== 'th_passive' ? -8 : 0) + (cam && cam.type === 'dslr' ? 6 : 0) + (cam && cam.space ? cam.space.coldFinger : 0);
   if (mass > bus.maxMass) e.push(`Too heavy: ${fmtKg(mass)} > ${fmtKg(bus.maxMass)} limit of a ${bus.name}.`);
   if (vol > bus.vol) e.push(`Doesn’t fit: ${fmtL(vol)} of parts in ${fmtL(bus.vol)} of usable volume.`);
   if (load > gen) e.push(`Power-negative: ${load.toFixed(load < 10 ? 1 : 0)} W of loads vs ${gen.toFixed(gen < 10 ? 1 : 0)} W orbit-average generation.`);
@@ -251,7 +259,8 @@ export function evalDesign(d) {
   if (so && so.focal > 800 && ad.id === 'ad_rw') w.push('Reaction wheels alone jitter by several arcseconds — stars will be soft at this focal length.');
   const lifeDays = bus.life * (pr.keep >= 1 ? 1.2 : 1);
   const stdMag = magBaseOf(area, albedo) - VIS_BOOST + 5 * Math.log10(1000e3) + 2.5 * Math.log10(Math.PI); // 1000 km, phase 90°
-  return { bus, parts, mass, vol, load, gen, cost, area, albedo, stdMag, temp, mbDay: co.mbDay, pointing: { acc: ad.acc, jitter: ad.jitter, drift: ad.drift }, lifeDays, revenue, commercial: com, prop: pr, errors: e, warnings: w, ok: !e.length, buildDays: bus.days + (so ? Math.ceil(so.D / 300) : 0) };
+  const levy = levyPerSat(magBaseOf(area, albedo));
+  return { levy, bus, parts, mass, vol, load, gen, cost, area, albedo, stdMag, temp, mbDay: co.mbDay, pointing: { acc: ad.acc, jitter: ad.jitter, drift: ad.drift }, lifeDays, revenue, commercial: com, prop: pr, errors: e, warnings: w, ok: !e.length, buildDays: bus.days + (so ? Math.ceil(so.D / 300) : 0) };
 }
 export const fmtKg = (m) => (m >= 1000 ? `${(m / 1000).toFixed(m >= 10000 ? 0 : 1)} t` : m >= 10 ? `${Math.round(m)} kg` : `${m.toFixed(2)} kg`);
 export const fmtL = (v) => (v >= 1000 ? `${(v / 1000).toFixed(1)} m³` : `${v < 10 ? v.toFixed(2) : Math.round(v)} L`);
@@ -291,7 +300,11 @@ function groupState(g, ms) {
       const d0 = Math.max(0, Math.floor(dd)); alt = Math.max(0, g.deorbit.alt - (g.deorbit.alt - 120) * (d0 / g.deorbit.days)); phase = 2;
     } else if (day > keepUntil) { alt = altAfter(g.alt, day - keepUntil, g.bstar * (g.sail && day > g.life ? 12 : 1)); phase = alt < g.alt - 0.5 ? 2 : 0; }
   }
-  const { n, raanDot, uDot } = rates(alt, g.inc);
+  if (g.boost && g.mine && !g.deorbit) { // serviced: re-boosted to its operating altitude, then decays again from there
+    const bd = (ms - g.boost.t) / DAY;
+    if (bd >= 0) { const keepB = g.keep ? Math.max(0, g.life * g.keep - (g.boost.t - g.launchSim) / DAY) : 0; alt = bd > keepB ? altAfter(g.alt, bd - keepB, g.bstar) : g.alt; phase = alt < g.alt - 0.5 ? 2 : 0; }
+  }
+  const { n, raanDot, uDot } = g.rt || rates(alt, g.inc);
   const spread = g.kind === 'debris' ? 1 : Math.min(1, Math.max(0, age) / Math.max(0.5, g.spreadDays));
   // a re-phasing offset each day the orbit changes (raising/decaying), shared by the whole group
   const offU = phase ? mulberry32(hashStr(g.id + ':' + day))() * 2 * Math.PI : 0;
@@ -327,13 +340,14 @@ function litFrac(p, sun) {
   const perp = Math.sqrt(px * px + py * py + pz * pz); const x = (perp - (RE - 15)) / 60;
   return x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
 }
-// deterministic specular glints (solar panels catching the Sun): ~1.5 s flashes, a few % of the time
+// deterministic specular glints (solar panels catching the Sun): ~1.5 s flashes in some 2-minute windows
+const GLINT_RATE = 0.14;
 function glint(g, k, ms) {
-  if (!g.panels) return 0; const bin = Math.floor(ms / 120000); const r = mulberry32(hashStr(g.id + k + ':' + bin)); if (r() > 0.05 * g.panels) return 0;
+  if (!g.panels) return 0; const bin = Math.floor(ms / 120000); const r = mulberry32(hashStr(g.id + k + ':' + bin)); if (r() > GLINT_RATE * g.panels) return 0;
   const tc = bin * 120000 + r() * 120000, dt = (ms - tc) / 1500; return -(2 + r() * 4) * Math.exp(-dt * dt);
 }
 // Look at one satellite from an observer: returns {ra, dec, range, el, mag}
-function lookAt(g, k, ms, st, obs, up, sun, out) {
+function lookAt(g, k, ms, st, obs, up, sun, out, minEl = -90) {
   const p = satECI(g, k, ms, st);
   const dx = p[0] - obs[0], dy = p[1] - obs[1], dz = p[2] - obs[2]; const r = Math.sqrt(dx * dx + dy * dy + dz * dz);
   let el;
@@ -342,12 +356,15 @@ function lookAt(g, k, ms, st, obs, up, sun, out) {
     const t = -(obs[0] * dx + obs[1] * dy + obs[2] * dz) / (r * r);
     if (t > 0 && t < 1) { const cx = obs[0] + dx * t, cy = obs[1] + dy * t, cz = obs[2] + dz * t; el = Math.sqrt(cx * cx + cy * cy + cz * cz) > RE + 100 ? 45 : -1; } else el = 45;
   }
-  out.ra = A.norm360(Math.atan2(dy, dx) * R2D); out.dec = Math.asin(dz / r) * R2D; out.range = r; out.el = el;
+  out.el = el; out.range = r; out.glint = 0;
+  if (el < minEl) { out.mag = 99; return out; } // below the horizon: skip the expensive part
+  out.ra = A.norm360(Math.atan2(dy, dx) * R2D); out.dec = Math.asin(dz / r) * R2D;
   const lit = litFrac(p, sun);
   if (lit <= 0.001) { out.mag = 99; return out; }
   // phase angle at the satellite between the Sun and the observer
   const cph = -(dx * sun[0] + dy * sun[1] + dz * sun[2]) / r; const ph = Math.acos(Math.max(-1, Math.min(1, cph)));
-  let m = g.magBase - VIS_BOOST + 5 * Math.log10(r * 1000) - 2.5 * Math.log10(Math.max(1e-4, phaseFn(ph)) * lit) + glint(g, k, ms);
+  const gl = glint(g, k, ms); out.glint = gl;
+  let m = g.magBase - (g.real ? 0 : VIS_BOOST) + 5 * Math.log10(r * 1000) - 2.5 * Math.log10(Math.max(1e-4, phaseFn(ph)) * lit) + gl;
   if (st.spread < 1 && g.kind !== 'debris') m -= 1.6 * (1 - st.spread); // "open-book" attitude while raising
   if (up) m += 0.2 * A.airmass(Math.max(el, 0.5));
   out.mag = m; return out;
@@ -367,6 +384,7 @@ function fromRow(r) {
   return g;
 }
 export async function syncSky(force = false) {
+  loadReal(force && !REAL.groups.length);
   if (SKY.loading || (!force && Date.now() - SKY.fetched < 8 * 60000)) return;
   SKY.loading = true;
   try {
@@ -378,16 +396,24 @@ export async function syncSky(force = false) {
   } catch (e) { SKY.error = /fetch|network/i.test(e.message) ? 'offline' : e.message; SKY.fetched = Date.now() - 6 * 60000; }
   SKY.loading = false;
 }
-// every group in the sky: mine (local, authoritative) + everyone else's
+// every group in the sky: mine (local, authoritative) + everyone else's + real satellites
+let agCache = null, agKey = '';
 export function allGroups() {
   const s = G.s && G.s.space; const mine = s ? s.groups.filter((g) => !g.reentered) : [];
-  const myIds = new Set((s ? s.groups : []).map((g) => g.gid).filter(Boolean));
-  return [...mine, ...SKY.remote.filter((g) => !myIds.has(g.gid))];
+  const cleaned = (s && s.cleaned) || {};
+  const myGids = (s ? s.groups : []).map((g) => g.gid).filter(Boolean);
+  const key = `${SKY.fetched}|${SKY.remote.length}|${REAL.version}|${myGids.join(',')}|${s ? s.cleanedN || 0 : 0}`;
+  if (!agCache || key !== agKey) {
+    const myIds = new Set(myGids);
+    const others = SKY.remote.filter((g) => !myIds.has(g.gid)).map((g) => (cleaned[g.gid] ? { ...g, gone: [...new Set([...(g.gone || []), ...cleaned[g.gid]])] } : g));
+    agCache = [...others, ...REAL.groups]; agKey = key;
+  }
+  return mine.length ? mine.concat(agCache) : agCache;
 }
 export function skyCount() {
-  let mine = 0, others = 0, debris = 0;
-  for (const g of allGroups()) { const n = g.n - (g.gone ? g.gone.length : 0); if (g.kind === 'debris') debris += n; else if (g.mine) mine += n; else others += n; }
-  return { mine, others, debris, total: mine + others + debris };
+  let mine = 0, others = 0, debris = 0, real = 0;
+  for (const g of allGroups()) { const n = g.n - (g.gone ? g.gone.length : 0); if (g.real) real += n; else if (g.kind === 'debris') debris += n; else if (g.mine) mine += n; else others += n; }
+  return { mine, others, debris, real, total: mine + others + debris + real };
 }
 function* eachSat(groups, ms, cap = 30000) {
   let c = 0;
@@ -403,9 +429,9 @@ const lk = {};
 export function visibleFrom(lat, lon, ms, limit = 6000) {
   const obs = siteECI(lat, lon, ms), up = [obs[0] / RE, obs[1] / RE, obs[2] / RE], sun = sunVec(ms), out = [];
   for (const [g, k, st] of eachSat(allGroups(), ms)) {
-    lookAt(g, k, ms, st, obs, up, sun, lk);
+    lookAt(g, k, ms, st, obs, up, sun, lk, 0);
     if (lk.el < 0 || lk.mag > 14) continue;
-    out.push({ ra: lk.ra, dec: lk.dec, mag: lk.mag, mine: g.mine, el: lk.el, name: g.name, owner: g.mine ? 'you' : g.owner, debris: g.kind === 'debris', g, k });
+    out.push({ ra: lk.ra, dec: lk.dec, mag: lk.mag, mine: g.mine, el: lk.el, name: g.name, owner: g.mine ? 'you' : g.owner, debris: g.kind === 'debris', real: !!g.real, g, k });
     if (out.length >= limit) break;
   }
   return out;
@@ -430,7 +456,7 @@ export function streaksFor(obsSpec, t0, exp, ra, dec, radDeg, opts = {}) {
     if (obsSpec.sat && obsSpec.sat[0] === g && obsSpec.sat[1] === k) continue;
     let prev = null, hitJ = [];
     for (let j = 0; j <= nC; j++) {
-      const C = coarse[j]; lookAt(g, k, C.ms, st, C.obs, C.up, sun, look);
+      const C = coarse[j]; lookAt(g, k, C.ms, st, C.obs, C.up, sun, look, -2);
       const v = look.el > -2 ? radec2vec(look.ra, look.dec) : null; const p = v ? proj(v) : null;
       if (prev && p) { if (segDist(prev, p) < tanR) hitJ.push(j); } else if (p && Math.hypot(p[0], p[1]) < tanR) hitJ.push(j);
       prev = p;
@@ -443,16 +469,17 @@ export function streaksFor(obsSpec, t0, exp, ra, dec, radDeg, opts = {}) {
     lookAt(g, k, tb, st, coarse[jb].obs, coarse[jb].up, sun, look); const vb = radec2vec(look.ra, look.dec);
     const angRate = Math.acos(Math.max(-1, Math.min(1, dot3(va, vb)))) * R2D / Math.max(1e-3, (tb - ta) / 1000);
     const stepS = Math.max(0.01, Math.min(2, Math.min(radDeg / 25, 0.15) / Math.max(angRate, 1e-4)));
-    const nF = Math.min(900, Math.ceil((tb - ta) / 1000 / stepS)); const pts = [];
+    const nF = Math.min(900, Math.ceil((tb - ta) / 1000 / stepS)); const pts = []; let gMin = 0;
     for (let i = 0; i <= nF; i++) {
-      const ms = ta + (tb - ta) * (i / nF); const O = obsAt(ms); lookAt(g, k, ms, st, O.obs, O.up, sun, look);
+      const ms = ta + (tb - ta) * (i / nF); const O = obsAt(ms); lookAt(g, k, ms, st, O.obs, O.up, sun, look, -1);
       const p = look.el > -1 ? proj(radec2vec(look.ra, look.dec)) : null;
+      if (p && look.mag < 30) gMin = Math.min(gMin, look.glint);
       if (!p || Math.hypot(p[0], p[1]) > tanR * 1.6) { if (pts.length && pts[pts.length - 1] !== null) pts.push(null); continue; }
       pts.push([+look.ra.toFixed(6), +look.dec.toFixed(6), look.mag > 30 ? 99 : +look.mag.toFixed(2), +((ms - t0) / (exp * 1000)).toFixed(5)]);
     }
     // split into runs (gaps when out of view)
     let run = [];
-    for (const q of [...pts, null]) { if (q) run.push(q); else { if (run.length >= 2 && run.some((x) => x[2] < 16)) out.push({ name: g.name, owner: g.mine ? 'you' : g.owner, mine: !!g.mine, debris: g.kind === 'debris', pts: run }); run = []; } }
+    for (const q of [...pts, null]) { if (q) run.push(q); else { if (run.length >= 2 && run.some((x) => x[2] < 16)) out.push({ name: g.name, owner: g.mine ? 'you' : g.owner, mine: !!g.mine, debris: g.kind === 'debris', real: !!g.real, key: g.id, flare: gMin <= -2, pts: run }); run = []; } }
     if (out.length >= (opts.max || 40)) break;
   }
   return out;
@@ -469,7 +496,7 @@ export function passes(g, k, lat, lon, t0, t1, step = 30000) {
   for (let ms = t0; ms <= t1; ms += step) {
     const st = groupState(g, ms); if (st.gone) break;
     const obs = siteECI(lat, lon, ms), up = [obs[0] / RE, obs[1] / RE, obs[2] / RE];
-    lookAt(g, k, ms, st, obs, up, sunVec(ms), look);
+    lookAt(g, k, ms, st, obs, up, sunVec(ms), look, 0);
     if (look.el > 10) {
       if (!cur) cur = { rise: ms, top: ms, maxEl: look.el, minMag: 99, az0: 0 };
       if (look.el > cur.maxEl) { cur.maxEl = look.el; cur.top = ms; }
@@ -537,8 +564,11 @@ export function signContract(design, plan) {
     s.lostCams = [...new Set([...(s.lostCams || []), design.camera])];
   }
   addMoney(-q.total, `Space: ${plan.n}× ${design.name} on ${lv.name}`);
-  const m = { id: uid(), design: JSON.parse(JSON.stringify(design)), ev: { mass: ev.mass, area: ev.area, albedo: ev.albedo, lifeDays: ev.lifeDays, temp: ev.temp, mbDay: ev.mbDay, pointing: ev.pointing, revenue: ev.revenue }, plan: { ...plan, n: plan.n | 0 }, quote: q, signed: G.s.time, launchAt: G.s.time + q.days * DAY, name: plan.name || design.name, status: 'integration' };
-  s.missions.push(m); logEv(`✍️ Contract signed: ${m.plan.n}× ${m.name} on a ${lv.name}, launch in ${q.days} days.`);
+  const pad = padFor(lv.id, resolveInc(plan.inc, plan.alt));
+  let launchAt = G.s.time + q.days * DAY;
+  if (plan.night) launchAt = nightWindow(pad, launchAt);
+  const m = { id: uid(), design: JSON.parse(JSON.stringify(design)), ev: { mass: ev.mass, area: ev.area, albedo: ev.albedo, lifeDays: ev.lifeDays, temp: ev.temp, mbDay: ev.mbDay, pointing: ev.pointing, revenue: ev.revenue }, plan: { ...plan, n: plan.n | 0 }, quote: q, signed: G.s.time, launchAt, pad: pad.id, name: plan.name || design.name, status: 'integration', by: plan.by || null };
+  s.missions.push(m); logEv(`✍️ Contract signed${m.by ? ` by ${m.by}` : ''}: ${m.plan.n}× ${m.name} on a ${lv.name} from ${pad.name}, launch in ${((launchAt - G.s.time) / DAY).toFixed(1)} days.`);
   save(true); emit('space');
   return { ok: true, mission: m };
 }
@@ -600,7 +630,7 @@ function shellHist(ms) {
 let dayMoney = 0, dayNotes = [];
 function daily(day) {
   const s = sp(); const ms = (day + 0.5) * DAY; const r = mulberry32(hashStr('day' + day + (G.slot || '')));
-  let income = 0, ops = 0; const svc = {}; const shellCount = shellHist(ms);
+  let income = 0, ops = 0, levy = 0; const svc = {}; const shellCount = shellHist(ms);
   for (const g of s.groups) {
     if (g.reentered) continue;
     const st = groupState(g, ms);
@@ -619,11 +649,16 @@ function daily(day) {
     // money
     const working = alive.filter((k) => !g.failed.includes(k)).length;
     ops += working * BUS[g.design.bus].ops;
+    levy += (g.n - g.gone.length) * levyPerSat(g.magBase); // dead satellites still reflect sunlight
+    // cameras in orbit: ground cameras suffer latch-ups and radiation, space-qualified ones rarely fail
+    if (g.camera && !g.camDead && !g.failed.includes(0)) { const sq = GEAR[g.camera] && GEAR[g.camera].space; if (r() < (sq ? sq.failDay : 0.0012 * (inSAAfrac(g) + 0.6))) { g.camDead = ms; logEv(`⚠ ${g.name}: the ${GEAR[g.camera].name} stopped responding (radiation latch-up). A servicing mission can replace it.`, 'warn'); emit('toast', { msg: `⚠ ${g.name}: camera failure in orbit`, kind: 'bad' }); } }
     if (g.deorbit || st.spread < 1 || (g.insertAlt < g.alt && st.age < g.raiseDays)) continue;
     for (const cid of g.design.commercial || []) { const c = COMMERCIAL.find((x) => x.id === cid); (svc[cid] = svc[cid] || { c, sats: 0, rev: 0 }); svc[cid].sats += working; svc[cid].rev += working * c.revenue(BUS[g.design.bus].k); }
   }
   for (const v of Object.values(svc)) { const cover = 1 - Math.exp(-v.sats / v.c.cover); income += Math.min(v.c.cap, v.rev * cover); }
-  const net = Math.round(income - ops);
+  if (levy) { s.stats.levy = (s.stats.levy || 0) + levy; }
+  runOps(ms); expireContracts(ms);
+  const net = Math.round(income - ops - levy);
   if (net) { s.stats.revenue += net; dayMoney += net; }
   if (day === s.day) flushMoney();
 }
@@ -681,10 +716,11 @@ export async function flushPending() {
     if (g.pendingPublish && !g.gid && !g.reentered) { g.pendingPublish = false; await publishGroup(g); }
     else if (g.pendingUpdate && g.gid) { g.pendingUpdate = false; await pushUpdate(g); }
   }
+  await flushCleanups();
 }
 
 // ------------------------------------------------------------------ space telescope
-export function telescopes() { const s = sp(); return s ? s.groups.filter((g) => g.camera && g.optic && !g.reentered && !g.failed.includes(0) && !g.gone.includes(0)) : []; }
+export function telescopes(all = false) { const s = sp(); return s ? s.groups.filter((g) => g.camera && g.optic && !g.reentered && !g.gone.includes(0) && (all || (!g.failed.includes(0) && !g.camDead))) : []; }
 export function downlinkLeft(g) {
   const s = sp(); const day = Math.floor(G.s.time / DAY); if (s.down.day !== day) s.down = { day, used: {} };
   return Math.max(0, g.ev.mbDay * 1e6 - (s.down.used[g.id] || 0));
@@ -710,8 +746,9 @@ function inSAA(g, ms) { const p = subPoint(g, 0, ms); return p.alt < 1500 && p.l
 // Build a render recipe for an exposure taken by a space telescope
 export function spaceRecipe(g, params, frameT0, rng) {
   const cam = { ...GEAR[g.camera] }; const so = SAT_OPTIC[g.optic]; const ev = g.ev;
-  const ageY = Math.max(0, (frameT0 - g.launchSim) / DAY / 365.25);
-  cam.hot = (cam.hot || 0.0005) * (1 + ageY * 4); // radiation damage: hot pixels accumulate
+  const ageY = Math.max(0, (frameT0 - (g.radReset || g.launchSim)) / DAY / 365.25);
+  const sq = cam.space;
+  cam.hot = (cam.hot || 0.0005) * (1 + ageY * 4 * (sq ? sq.radHard : 1)); // radiation damage: hot pixels accumulate (far slower on rad-hard sensors)
   const sens = sensorAt(cam, params.gain);
   const pt = ev.pointing; const gauss = () => { let u = 0; for (let i = 0; i < 6; i++) u += rng(); return (u - 3) * 1.414; };
   // initial pointing error, then drift + jitter random walk during the exposure
@@ -738,7 +775,7 @@ export function spaceRecipe(g, params, frameT0, rng) {
       clouds: 0, transp: 1, seeing: 0, temp: ev.temp, dewPoint: -100, hum: 0, wind: 0, cloudSeed: 1, cloudDrift: 0, windDir: 0, dew: 0, smudge: 0, kp: 0, aurora: null },
     flatSrc: params.type === 'flat' ? 'panel' : 'sky', panelLevel: 1, roi: null, quality: params.quality, seed: hashStr(params.id + 'sp'),
     target: params.target || '', label: params.label || '', bodies: params.bodies || [], adc: false,
-    space: { cosmic: saa ? 30 : 1.2, saa, sat: g.name },
+    space: { cosmic: (saa ? 30 : 1.2) * (sq ? 1 - sq.crReject : 1), saa, sat: g.name },
   };
   return r;
 }
@@ -759,22 +796,412 @@ export function visWindowMin(g, ra, dec, t) { const P = periodMin(groupAlt(g, t)
 
 // Expected daily economics of the fleet right now (no random events)
 export function economy() {
-  const s = sp(); const out = { revenue: 0, ops: 0, net: 0, services: [] }; if (!s) return out;
+  const s = sp(); const out = { revenue: 0, ops: 0, levy: 0, net: 0, services: [] }; if (!s) return out;
   const svc = {};
   for (const g of s.groups) {
     if (g.reentered || g.kind === 'debris') continue;
     const st = groupState(g, G.s.time); if (st.gone) continue;
     const working = g.n - g.gone.length - g.failed.filter((k) => !g.gone.includes(k)).length;
     out.ops += working * BUS[g.design.bus].ops;
+    out.levy += (g.n - g.gone.length) * levyPerSat(g.magBase);
     if (g.deorbit || st.spread < 1 || (g.insertAlt < g.alt && st.age < g.raiseDays)) continue;
     for (const cid of g.design.commercial || []) { const c = COMMERCIAL.find((x) => x.id === cid); const v = (svc[cid] = svc[cid] || { c, sats: 0, rev: 0 }); v.sats += working; v.rev += working * c.revenue(BUS[g.design.bus].k); }
   }
   for (const v of Object.values(svc)) { const cover = 1 - Math.exp(-v.sats / v.c.cover); const r = Math.min(v.c.cap, v.rev * cover); out.revenue += r; out.services.push({ name: v.c.name, sats: v.sats, cover, revenue: r, capped: v.rev * cover > v.c.cap }); }
-  out.net = out.revenue - out.ops; return out;
+  out.net = out.revenue - out.ops - out.levy; return out;
 }
 // Satellites per operator in the shared sky (for the leaderboard)
 export function operators() {
   const m = new Map();
-  for (const g of allGroups()) { const who = g.mine ? 'You' : g.owner; const e = m.get(who) || { who, sats: 0, debris: 0, mine: !!g.mine }; const n = g.n - (g.gone ? g.gone.length : 0); if (g.kind === 'debris') e.debris += n; else e.sats += n; m.set(who, e); }
+  for (const g of allGroups()) {
+    if (g.real) continue;
+    const who = g.mine ? 'You' : g.owner; const e = m.get(who) || { who, sats: 0, debris: 0, mine: !!g.mine, aw: 0, w: 0 }; const n = g.n - (g.gone ? g.gone.length : 0);
+    if (g.kind === 'debris') e.debris += n; else { e.sats += n; e.aw += n * g.magBase; e.w += n; }
+    m.set(who, e);
+  }
+  for (const e of m.values()) e.mag = e.w ? e.aw / e.w + STD_OFF : null; // mean standard magnitude (1000 km, half-lit)
   return [...m.values()].sort((a, b) => b.sats + b.debris - a.sats - a.debris);
+}
+
+// ================================================================== 0.6 — a living, shared sky
+// ------------------------------------------------------------------ brightness & the Dark and Quiet Skies levy
+export const STD_OFF = 5 * Math.log10(1000e3) + 2.5 * Math.log10(Math.PI); // magBase → standard magnitude (1000 km, half lit)
+// physical zenith magnitude at 550 km (no gameplay boost)
+export function physZenith(magBase) { return magBase + STD_OFF - 5 * Math.log10(1000 / 550) - 2.5 * Math.log10(phaseFn(60 * D2R) / phaseFn(90 * D2R)); }
+export const LEVY_FREE_MAG = 7;
+// Every operator pays a daily levy per satellite for the light it adds to the night sky; satellites fainter
+// than mag 7 overhead (invisible to the naked eye even from a dark site) pay nothing.
+export function levyPerSat(magBase) { const x = Math.max(0, LEVY_FREE_MAG - physZenith(magBase)); return x * x * 4; }
+function inSAAfrac(g) { return g.alt < 1500 && g.inc > 12 ? 0.15 : 0.02; }
+
+// ------------------------------------------------------------------ real satellites (CelesTrak elements)
+export const REAL = { groups: [], version: 0, fetched: 0, loading: false, error: '', level: '' };
+export const REAL_LEVELS = [['off', 'Off — only players’ satellites'], ['landmarks', 'Landmarks — ISS, Tiangong, Hubble and the ~150 brightest'], ['full', 'Everything — plus every Starlink & OneWeb (~12,000; realistic and busy)']];
+export function realLevel() { try { return localStorage.getItem('fl-real-sats') || 'landmarks'; } catch { return 'landmarks'; } }
+export function setRealLevel(v) { try { localStorage.setItem('fl-real-sats', v); } catch { /* private mode */ } REAL.fetched = 0; loadReal(true); }
+const REAL_SRC = { off: [], landmarks: ['visual'], full: ['visual', 'starlink', 'oneweb'] };
+// standard magnitudes (1000 km, half lit) of well-known objects; everything else gets a typical value for its group
+const STD_BY_NAME = [[/^ISS \(ZARYA\)/, -1.3, 'ISS', 0.6], [/^CSS \(TIANHE\)/, 0.2, 'Tiangong', 0.5], [/^HST$/, 2.2, 'Hubble Space Telescope', 0.3], [/^STARLINK/, 5.6, null, 0.35], [/^ONEWEB/, 7.8, null, 0.2], [/R\/B/, 4.2, null, 0], [/DEB/, 9, null, 0]];
+// offline fallback: the three most famous orbiters on their real orbits (phase unknown)
+const REAL_FALLBACK = [[25544, 'ISS (ZARYA)', 418, 51.64], [48274, 'CSS (TIANHE)', 385, 41.47], [20580, 'HST', 515, 28.47]];
+function compactOMM(o, grp) {
+  const nRev = +o.MEAN_MOTION, e = +o.ECCENTRICITY || 0; if (!(nRev > 0.9) || e > 0.25) return null;
+  const n = (nRev * 2 * Math.PI) / 86400, a = Math.cbrt(MU / (n * n)), alt = a - RE; if (alt < 160 || alt > 40000) return null;
+  const inc = +o.INCLINATION, ep = Date.parse(String(o.EPOCH).replace(/Z?$/, 'Z')); if (!Number.isFinite(ep)) return null;
+  const ci = Math.cos(inc * D2R), f = J2 * (RE / a) ** 2;
+  const raanDot = -1.5 * n * f * ci, uDot = n + 0.75 * n * f * (5 * ci * ci - 1);
+  const dt = (ep - EPOCH) / 1000;
+  const raan = A.norm360(+o.RA_OF_ASC_NODE - ((raanDot * dt * R2D) % 360)), u0 = A.norm360(+o.ARG_OF_PERICENTER + +o.MEAN_ANOMALY - ((uDot * dt * R2D) % 360));
+  return [o.NORAD_CAT_ID | 0, String(o.OBJECT_NAME || '').slice(0, 30), +alt.toFixed(2), +inc.toFixed(4), +raan.toFixed(4), +u0.toFixed(4), +n.toPrecision(10), +raanDot.toPrecision(6), +uDot.toPrecision(10), grp];
+}
+function realGroup(c) {
+  const [norad, raw, alt, inc, raan, u0, n, raanDot, uDot, grp] = c;
+  let std = grp === 'starlink' ? 5.6 : grp === 'oneweb' ? 7.8 : 3.6, nice = null, panels = grp === 'starlink' ? 0.35 : 0.25;
+  for (const [re, m, nm, pn] of STD_BY_NAME) if (re.test(raw)) { std = m; nice = nm; panels = pn; break; }
+  const name = nice || raw.replace(/\s+/g, ' ');
+  return { id: 'r:' + norad, norad, real: true, mine: false, owner: grp === 'starlink' ? 'Starlink' : grp === 'oneweb' ? 'OneWeb' : 'real satellite', name, cls: 'real', kind: 'sat', n: 1, planes: 1, phasing: 0,
+    alt, inc, raan, u0, rt: { n, raanDot, uDot }, area: 0, albedo: 0, bstar: 1, insertAlt: alt, raiseDays: 0, spreadDays: 0.5, life: 1e9, keep: 1, sail: false, panels,
+    launchReal: 0, gone: [], deorbit: null, magBase: std - STD_OFF, landmark: !!nice };
+}
+export async function loadReal(force = false) {
+  const level = realLevel();
+  if (REAL.loading || (!force && REAL.level === level && Date.now() - REAL.fetched < 6 * 3600000)) return;
+  REAL.loading = true; REAL.level = level;
+  const rows = []; const seen = new Set(); let err = '';
+  for (const grp of REAL_SRC[level] || []) {
+    const key = 'fl-real-' + grp; let cached = null;
+    try { cached = JSON.parse(localStorage.getItem(key) || 'null'); } catch { cached = null; }
+    let list = cached && Date.now() - cached.at < 12 * 3600000 ? cached.rows : null;
+    if (!list) {
+      try {
+        const r = await fetch(`https://celestrak.org/NORAD/elements/gp.php?GROUP=${grp}&FORMAT=json`); if (!r.ok) throw new Error('HTTP ' + r.status);
+        list = (await r.json()).map((o) => compactOMM(o, grp)).filter(Boolean);
+        try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), rows: list })); } catch { /* quota: keep in memory */ }
+      } catch (e) { err = 'offline'; list = cached ? cached.rows : null; console.warn('real satellites', grp, e); }
+    }
+    for (const c of list || []) if (!seen.has(c[0])) { seen.add(c[0]); rows.push(c); }
+  }
+  if (level !== 'off' && !rows.length) { // nothing at all (offline, first run): the big three on approximate orbits
+    for (const [norad, nm, alt, inc] of REAL_FALLBACK) { const rt = rates(alt, inc); const r = mulberry32(norad); rows.push([norad, nm, alt, inc, r() * 360, r() * 360, rt.n, rt.raanDot, rt.uDot, 'visual']); }
+  }
+  REAL.groups = rows.map(realGroup); REAL.error = err; REAL.fetched = Date.now(); REAL.loading = false; REAL.version++;
+  emit('sky');
+}
+export const findLandmark = (re) => REAL.groups.find((g) => re.test(g.name));
+
+// ------------------------------------------------------------------ flares: specular glints predicted ahead
+export async function predictFlares(lat, lon, t0, t1, opts = {}) {
+  const out = []; const look = {}; let n = 0, tick0 = performance.now();
+  const limit = opts.limit ?? 2.5, max = opts.max || 5000;
+  const groups = allGroups().filter((g) => g.panels > 0 && g.kind !== 'debris' && (opts.all || !/^Starlink|^OneWeb/.test(g.owner) || g.landmark));
+  for (const g of groups) {
+    for (let k = 0; k < g.n; k++) {
+      if (g.gone && g.gone.includes(k)) continue; if (++n > max) break;
+      for (let bin = Math.floor(t0 / 120000); bin * 120000 < t1; bin++) {
+        const r = mulberry32(hashStr(g.id + k + ':' + bin)); if (r() > GLINT_RATE * g.panels) continue;
+        const tc = bin * 120000 + r() * 120000; if (tc < t0 || tc > t1) continue;
+        const st = groupState(g, tc); if (st.gone) break;
+        const obs = siteECI(lat, lon, tc), up = [obs[0] / RE, obs[1] / RE, obs[2] / RE];
+        lookAt(g, k, tc, st, obs, up, sunVec(tc), look, 8);
+        if (look.el < 8 || look.mag > limit) continue;
+        const aa = A.radec2altaz(look.ra, look.dec, A.lst(tc, lon), lat);
+        out.push({ t: tc, name: g.name + (g.n > 1 ? ` #${k + 1}` : ''), owner: g.mine ? 'you' : g.owner, mine: !!g.mine, real: !!g.real, mag: look.mag, alt: aa.alt, az: aa.az, ra: look.ra, dec: look.dec, key: g.id });
+      }
+    }
+    if (performance.now() - tick0 > 25) { await new Promise((r) => setTimeout(r, 0)); tick0 = performance.now(); }
+    if (n > max) break;
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
+// ------------------------------------------------------------------ launch sites & rockets you can watch
+export const PADS = [
+  { id: 'ksc', name: 'Cape Canaveral, Florida', lat: 28.56, lon: -80.58 },
+  { id: 'vsfb', name: 'Vandenberg, California', lat: 34.63, lon: -120.61 },
+  { id: 'starbase', name: 'Starbase, Texas', lat: 25.99, lon: -97.15 },
+  { id: 'mahia', name: 'Mahia Peninsula, New Zealand', lat: -39.26, lon: 177.86 },
+  { id: 'kourou', name: 'Kourou, French Guiana', lat: 5.24, lon: -52.77 },
+];
+export const PAD = Object.fromEntries(PADS.map((p) => [p.id, p]));
+export function padFor(lvId, inc) {
+  if (lvId === 'lv_super') return PAD.starbase;
+  if (inc > 75) return lvId === 'lv_small' ? PAD.mahia : PAD.vsfb;
+  if (inc < 12) return PAD.kourou;
+  if (lvId === 'lv_small' && inc >= 40) return PAD.mahia;
+  return PAD.ksc;
+}
+// next moment from t when the pad is in darkness (Sun below −10°): night launches are the spectacular ones
+export function nightWindow(pad, t) { for (let dt = 0; dt < 3 * DAY; dt += 600000) if (A.sunAltAz(t + dt, pad.lat, pad.lon).alt < -10) return t + dt + 300000; return t; }
+function launchAz(pad, inc) { const c = Math.cos(inc * D2R) / Math.cos(pad.lat * D2R); if (Math.abs(c) >= 1) return inc > 90 ? 270 : 90; const b = Math.asin(c) * R2D; return inc > 90 ? 180 - b : b; }
+const FAIL_T = [18, 110, 200, 225, 270, 420];
+function rocketAt(m, tau) {
+  const pad = PAD[m.pad] || PAD.ksc, inc = resolveInc(m.plan.inc, m.plan.alt), az = launchAz(pad, inc) * D2R;
+  const h = tau < 150 ? 0.0045 * tau * tau : 101 + (tau - 150) * 0.27;
+  const d = 1580 * Math.pow(Math.min(tau, 560) / 540, 2.6), dr = d / RE, la1 = pad.lat * D2R, lo1 = pad.lon * D2R;
+  const la2 = Math.asin(Math.sin(la1) * Math.cos(dr) + Math.cos(la1) * Math.sin(dr) * Math.cos(az));
+  const lo2 = lo1 + Math.atan2(Math.sin(az) * Math.sin(dr) * Math.cos(la1), Math.cos(dr) - Math.sin(la1) * Math.sin(la2));
+  return { lat: la2 * R2D, lon: lo2 * R2D, h };
+}
+const ecef = (lat, lon, r) => { const a = lat * D2R, b = lon * D2R; return [r * Math.cos(a) * Math.cos(b), r * Math.cos(a) * Math.sin(b), r * Math.sin(a)]; };
+// topocentric alt/az & range of a point above the Earth from an observer
+export function topo(lat, lon, plat, plon, h) {
+  const o = ecef(lat, lon, RE), p = ecef(plat, plon, RE + h), d = [p[0] - o[0], p[1] - o[1], p[2] - o[2]], r = Math.hypot(...d);
+  const la = lat * D2R, lo = lon * D2R, up = [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)], east = [-Math.sin(lo), Math.cos(lo), 0], north = cross3(up, east);
+  return { alt: Math.asin(dot3(d, up) / r) * R2D, az: A.norm360(Math.atan2(dot3(d, east), dot3(d, north)) * R2D), range: r };
+}
+// your rockets in flight as seen from a site: engine plume (+ a flash if it fails)
+export function rocketsVisible(lat, lon, ms) {
+  const s = G.s && G.s.space; if (!s) return [];
+  const out = [];
+  for (const m of [...(s.history || []).slice(0, 6), ...s.missions]) {
+    const tau = (ms - m.launchAt) / 1000; if (tau < 0 || tau > 560) continue;
+    const failed = m.status === 'failure' || m.status === 'partial'; const tf = failed && m.failPhase >= 0 ? FAIL_T[Math.min(5, m.failPhase)] : Infinity;
+    if (tau > tf + 6) continue;
+    const p = rocketAt(m, Math.min(tau, tf)); const t = topo(lat, lon, p.lat, p.lon, p.h); if (t.alt < -0.5) continue;
+    const boom = tau > tf; const stage2 = tau > 160;
+    const mag = (boom ? -4.5 + (tau - tf) * 0.9 : (stage2 ? -2.5 : -3.5)) + 5 * Math.log10(Math.max(30, t.range) / 150);
+    const rd = A.altaz2radec(t.alt, t.az, A.lst(ms, lon), lat);
+    out.push({ ra: rd.ra, dec: rd.dec, alt: t.alt, az: t.az, mag, name: m.name, boom, range: t.range, tau, pad: PAD[m.pad] || PAD.ksc });
+  }
+  return out;
+}
+// can you see this launch from a site? (darkness at liftoff and how high the rocket climbs above your horizon)
+export function launchView(m, site) {
+  const pad = PAD[m.pad] || PAD.ksc; const d = A.sep(pad.lon, pad.lat, site.lon, site.lat) * D2R * RE;
+  const dark = A.sunAltAz(m.launchAt, site.lat, site.lon).alt < -6;
+  let best = { alt: -90, az: 0, tau: 0 };
+  if (d < 3000) for (let tau = 10; tau <= 540; tau += 10) { const p = rocketAt(m, tau); const t = topo(site.lat, site.lon, p.lat, p.lon, p.h); if (t.alt > best.alt) best = { alt: t.alt, az: t.az, tau }; }
+  return { pad, km: d, dark, maxAlt: best.alt, az: best.az, tau: best.tau, visible: dark && best.alt > 2 };
+}
+
+// ------------------------------------------------------------------ contracts board (science & outreach jobs for space telescopes)
+const CLIENTS = ['Ridgeway University', 'Coastal Science Planetarium', 'Halden Observatory consortium', 'Northlake Science Museum', 'Meridian Survey Collaboration', 'SkyGuide magazine', 'Open Sky schools outreach', 'a documentary film crew', 'a private collector', 'the Variable-Star League'];
+// [name, ra, dec, kind]  kind: neb (emission) · pn · gal · gc · wide
+const CT_TARGETS = [['M31', 10.685, 41.269, 'gal'], ['M33', 23.462, 30.66, 'gal'], ['M42', 83.822, -5.391, 'neb'], ['M45', 56.75, 24.117, 'wide'], ['M51', 202.47, 47.195, 'gal'], ['M81', 148.888, 69.065, 'gal'], ['M101', 210.802, 54.349, 'gal'], ['M104', 189.998, -11.623, 'gal'],
+  ['NGC 7000', 314.75, 44.33, 'neb'], ['IC 1396', 324.75, 57.5, 'neb'], ['NGC 6960', 311.42, 30.71, 'neb'], ['M16', 274.7, -13.807, 'neb'], ['M8', 270.92, -24.38, 'neb'], ['M20', 270.6, -23.03, 'neb'], ['NGC 253', 11.888, -25.288, 'gal'], ['NGC 4565', 189.087, 25.988, 'gal'],
+  ['M27', 299.902, 22.721, 'pn'], ['M57', 283.396, 33.029, 'pn'], ['NGC 7293', 337.411, -20.837, 'pn'], ['NGC 2244', 97.98, 4.94, 'neb'], ['IC 434', 85.24, -2.46, 'neb'], ['M1', 83.633, 22.015, 'neb'], ['M13', 250.423, 36.461, 'gc'], ['NGC 5139', 201.697, -47.48, 'gc'],
+  ['NGC 891', 35.639, 42.349, 'gal'], ['M63', 198.955, 42.029, 'gal'], ['NGC 6888', 303.06, 38.35, 'neb'], ['NGC 2237', 98.0, 5.0, 'neb'], ['M17', 275.196, -16.171, 'neb'], ['NGC 3372', 161.265, -59.867, 'neb'], ['Cygnus Milky Way', 305.0, 40.0, 'wide'], ['Sagittarius star cloud', 272.0, -27.0, 'wide']];
+const TIERS = [
+  { tier: 'easy', maxScale: 40, minD: 0, int: [1800, 5400], reward: [3500, 9000], kinds: ['wide', 'gal', 'neb', 'gc'] },
+  { tier: 'medium', maxScale: 2.5, minD: 80, int: [3600, 14400], reward: [18000, 60000], kinds: ['gal', 'neb', 'pn', 'gc'] },
+  { tier: 'hard', maxScale: 0.6, minD: 290, int: [7200, 28800], reward: [160000, 520000], kinds: ['gal', 'pn', 'gc', 'neb'] },
+  { tier: 'flagship', maxScale: 0.12, minD: 1100, int: [10800, 36000], reward: [900000, 2600000], kinds: ['gal', 'pn', 'gc'] },
+];
+export function contractBoard(ms = G.s.time) {
+  const s = sp(); if (!s) return []; const week = Math.floor(ms / (7 * DAY)); const r = mulberry32(hashStr('board' + week));
+  const taken = new Set([...(s.contracts || []).map((c) => c.id), ...(s.contractsDone || [])]); const out = [];
+  const sun = A.sunRaDec((week + 0.5) * 7 * DAY); // only targets the telescopes can point at for the next few weeks
+  const reachable = CT_TARGETS.filter((t) => A.sep(t[1], t[2], sun.ra, sun.dec) > 70);
+  for (let i = 0; i < 6; i++) {
+    const T = TIERS[i < 2 ? 0 : i < 4 ? 1 : i < 5 ? 2 : r() < 0.4 ? 3 : 2];
+    const pool0 = reachable.filter((t) => T.kinds.includes(t[3])); const pool = pool0.length ? pool0 : reachable; const [name, ra, dec, kind] = pool[Math.floor(r() * pool.length)];
+    const nb = kind === 'neb' && r() < 0.6 ? (r() < 0.6 ? 'f_ha' : r() < 0.5 ? 'f_oiii' : 'f_sii') : kind === 'pn' && r() < 0.6 ? 'f_oiii' : null;
+    const int = Math.round((T.int[0] + r() * (T.int[1] - T.int[0])) / 600) * 600;
+    const reward = Math.round((T.reward[0] + r() * (T.reward[1] - T.reward[0])) * (nb ? 1.25 : 1) / 500) * 500;
+    const client = CLIENTS[Math.floor(r() * CLIENTS.length)];
+    const what = kind === 'wide' ? 'a wide-field portrait' : nb ? `${nb === 'f_ha' ? 'Hα' : nb === 'f_oiii' ? 'OIII' : 'SII'} narrowband data` : T.tier === 'flagship' ? 'diffraction-limited imaging' : 'a deep image';
+    const c = { id: `c${week}-${i}`, tier: T.tier, client, target: name, ra, dec, filter: nb, minInt: int, maxScale: T.maxScale, minD: T.minD, reward, what, week };
+    if (!taken.has(c.id)) out.push(c);
+  }
+  return out;
+}
+export function acceptContract(id) {
+  const s = sp(); const c = contractBoard().find((x) => x.id === id); if (!c) return { error: 'That job is no longer on the board.' };
+  s.contracts = s.contracts || []; if (s.contracts.length >= 4) return { error: 'You already have 4 open jobs — deliver or drop one first.' };
+  s.contracts.push({ ...c, accepted: G.s.time, deadline: G.s.time + 21 * DAY }); logEv(`📝 Accepted a job from ${c.client}: ${c.what} of ${c.target} (${money(c.reward)}).`); save(true); emit('space');
+  return { ok: true };
+}
+export function dropContract(id) { const s = sp(); s.contracts = (s.contracts || []).filter((c) => c.id !== id); s.contractsDone = [...(s.contractsDone || []), id].slice(-80); save(true); emit('space'); return { ok: true }; }
+export function contractProgress(c) {
+  let int = 0, frames = 0, wrongScale = 0, wrongD = 0;
+  for (const f of G.s.frames) {
+    if (f.loc !== 'orbit' || f.type !== 'light' || f.t0 < c.accepted || !f.recipe) continue;
+    if (c.filter && f.filter !== c.filter) continue;
+    const cam = GEAR[f.cam], opt = GEAR[f.optic]; if (!cam || !opt) continue;
+    const fov = (Math.max(cam.w, cam.h) * cam.pix / f.focal) * 0.0573;
+    if (A.sep(f.recipe.ra, f.recipe.dec, c.ra, c.dec) > Math.max(0.25, fov * 0.4)) continue;
+    const scale = 206.265 * cam.pix * (f.bin || 1) / f.focal;
+    if (scale > c.maxScale) { wrongScale++; continue; }
+    if ((opt.D || 0) < c.minD) { wrongD++; continue; }
+    int += f.exp; frames++;
+  }
+  return { int, frames, wrongScale, wrongD, done: int >= c.minInt };
+}
+export function deliverContract(id) {
+  const s = sp(); const c = (s.contracts || []).find((x) => x.id === id); if (!c) return { error: 'Unknown job' };
+  const p = contractProgress(c); if (!p.done) return { error: `Not enough data yet: ${(p.int / 3600).toFixed(1)} of ${(c.minInt / 3600).toFixed(1)} h.` };
+  s.contracts = s.contracts.filter((x) => x !== c); s.contractsDone = [...(s.contractsDone || []), c.id].slice(-80);
+  s.stats.contracts = (s.stats.contracts || 0) + 1; s.stats.contractPay = (s.stats.contractPay || 0) + c.reward; if (c.tier === 'hard' || c.tier === 'flagship') s.stats.bigContracts = (s.stats.bigContracts || 0) + 1;
+  addMoney(c.reward, `Contract: ${c.what} of ${c.target} for ${c.client}`); logEv(`✅ Delivered ${c.target} to ${c.client}: +${money(c.reward)}.`, 'good');
+  save(true); emit('space'); return { ok: true, reward: c.reward };
+}
+function expireContracts(ms) {
+  const s = sp(); if (!s.contracts) return;
+  for (const c of s.contracts.slice()) if (ms > c.deadline) { s.contracts = s.contracts.filter((x) => x !== c); s.contractsDone = [...(s.contractsDone || []), c.id].slice(-80); s.stats.missed = (s.stats.missed || 0) + 1; logEv(`⌛ Missed the deadline for ${c.client}’s ${c.target} job.`, 'warn'); }
+}
+
+// ------------------------------------------------------------------ servicing missions & active debris removal
+const findG = (id) => { const s = sp(); return s && s.groups.find((g) => g.id === id); };
+export function serviceInfo(g) {
+  if (!g || g.kind === 'debris' || g.reentered || g.deorbit || g.n !== 1 || g.gone.includes(0)) return { error: 'Only single spacecraft still in orbit can be serviced.' };
+  const alt = groupAlt(g); if (alt > 2000) return { error: 'Out of reach: servicers work in low Earth orbit only.' };
+  const crew = BUS[g.design.bus].tier >= 5; const tech = crew ? 'sv_crew' : 'sv_robot';
+  if (!has(tech)) return { error: `Research ${TECHS[tech].name} first.`, tech };
+  const unit = evalDesign(g.design).cost;
+  return { ok: true, crew, base: crew ? 600000 + unit * 0.06 : 60000 + unit * 0.12, days: crew ? 30 : 12, unit, alt };
+}
+export function serviceQuote(g, o) {
+  const si = serviceInfo(g); if (si.error) return si;
+  let cost = si.base; const items = [];
+  if (o.repair) { cost += si.unit * 0.2; items.push('repair the bus'); }
+  if (o.camera) { cost += si.crew ? 40000 : 8000; items.push(`install the ${GEAR[o.camera].name}`); }
+  if (o.wheel) { cost += 3500 * (si.crew ? 4 : 1); items.push('add a filter wheel'); }
+  if (o.reboost) { cost += si.crew ? 30000 : 12000; items.push(`re-boost to ${Math.round(g.alt)} km`); }
+  return { ...si, cost, items };
+}
+export function scheduleService(gid, o) {
+  const s = sp(); const g = findG(gid); const q = serviceQuote(g, o); if (q.error) return q;
+  if (!q.items.length) return { error: 'Pick at least one task.' };
+  if ((s.ops || []).some((x) => x.gid === gid)) return { error: 'A mission to it is already on the way.' };
+  if (o.camera) { if (!G.s.inventory.includes(o.camera)) return { error: 'You don’t own that camera.' }; if (Object.values(G.s.rig).flat().includes(o.camera)) return { error: 'That camera is on your rig — swap it out first.' }; }
+  if (o.wheel && (!has('pl_wheel') || BUS[g.design.bus].tier < 2)) return { error: 'The filter wheel needs research and a 6U or bigger bus.' };
+  if (!isSandbox() && G.s.money < q.cost) return { error: `This mission costs ${money(q.cost)}.` };
+  if (o.camera) { G.s.inventory = G.s.inventory.filter((x) => x !== o.camera); s.lostCams = [...new Set([...(s.lostCams || []), o.camera])]; }
+  addMoney(-q.cost, `Servicing mission to ${g.name}`);
+  (s.ops = s.ops || []).push({ id: uid(), kind: 'service', gid, o: { ...o }, crew: q.crew, at: G.s.time + q.days * DAY, cost: q.cost, items: q.items, by: o.by || null });
+  logEv(`🧑‍🚀 ${q.crew ? 'Crewed' : 'Robotic'} servicing mission to ${g.name} booked: ${q.items.join(', ')}. Arrives in ${q.days} days.`); save(true); emit('space');
+  return { ok: true, days: q.days };
+}
+export function debrisTargets() {
+  return allGroups().filter((g) => g.kind === 'debris' && !g.reentered).map((g) => ({ g, n: g.n - (g.gone ? g.gone.length : 0), alt: g.mine ? groupAlt(g) : g.alt, owner: g.mine ? 'you' : g.owner })).filter((x) => x.n > 0 && x.alt > REENTRY);
+}
+export function cleanupQuote(g, n) { const alt = g.mine ? groupAlt(g) : g.alt; const per = 6000 + alt * 6; const total = 45000 + per * n; return { per, total, days: 10 + Math.ceil(n / 8), grant: g.mine ? 0 : Math.round(total * 0.3) }; }
+export function scheduleCleanup(gid, n) {
+  const s = sp(); if (!has('sv_adr')) return { error: `Research ${TECHS.sv_adr.name} first.` };
+  const t = debrisTargets().find((x) => x.g.id === gid); if (!t) return { error: 'That debris cloud is gone.' };
+  n = Math.max(1, Math.min(t.n, n | 0)); const q = cleanupQuote(t.g, n);
+  if ((s.ops || []).some((x) => x.gid === gid)) return { error: 'A chaser is already on its way there.' };
+  if (!isSandbox() && G.s.money < q.total) return { error: `This mission costs ${money(q.total)}.` };
+  addMoney(-q.total, `Debris removal: ${n} fragments of ${t.g.name}`);
+  (s.ops = s.ops || []).push({ id: uid(), kind: 'cleanup', gid, srv: t.g.mine ? null : t.g.gid, name: t.g.name, owner: t.owner, n, at: G.s.time + q.days * DAY, cost: q.total, grant: q.grant });
+  logEv(`🧹 Debris-removal chaser booked for ${n} fragments of ${t.g.name} (${t.owner}). Arrives in ${q.days} days.`); save(true); emit('space');
+  return { ok: true, days: q.days };
+}
+function runOps(ms) {
+  const s = sp(); if (!s.ops || !s.ops.length) return;
+  const r = mulberry32(hashStr('ops' + Math.floor(ms / DAY)));
+  for (const op of s.ops.slice()) {
+    if (op.at > ms) continue; s.ops = s.ops.filter((x) => x !== op);
+    if (op.kind === 'service') {
+      const g = findG(op.gid);
+      if (!g || g.reentered || g.gone.includes(0)) { logEv(`Servicing mission cancelled: ${g ? g.name : 'the satellite'} is gone.`, 'warn'); if (op.o.camera) G.s.inventory.push(op.o.camera); continue; }
+      const x = r();
+      if (x < (op.crew ? 0.005 : 0.01)) { collide(g, 0, ms, r); logEv(`💥 The servicer collided with ${g.name} during docking.`, 'bad'); continue; }
+      if (x < (op.crew ? 0.03 : 0.06)) { logEv(`⚠ Servicing mission to ${g.name} failed to dock and came home empty-handed.`, 'warn'); if (op.o.camera) G.s.inventory.push(op.o.camera); emit('toast', { msg: `⚠ Servicing ${g.name}: docking failed`, kind: 'bad' }); continue; }
+      const did = [];
+      if (op.o.repair) { g.failed = g.failed.filter((k) => k !== 0); did.push('repaired'); }
+      if (op.o.camera) {
+        const old = g.camera; if (old && !g.camDead) { G.s.inventory.push(old); did.push(`brought your ${GEAR[old].name} home`); }
+        g.camera = op.o.camera; g.design = { ...g.design, camera: op.o.camera }; g.camDead = null; g.radReset = ms; g.camSerial = Math.floor(r() * 1e6);
+        const ev = evalDesign(g.design); g.ev = { ...g.ev, temp: ev.temp }; did.push(`installed the ${GEAR[op.o.camera].name}`);
+      }
+      if (op.o.wheel) { g.wheel = true; g.design = { ...g.design, wheel: true }; did.push('added a filter wheel'); }
+      if (op.o.reboost) { g.boost = { t: ms }; did.push(`re-boosted to ${Math.round(g.alt)} km`); }
+      s.stats.serviced = (s.stats.serviced || 0) + 1;
+      logEv(`🛠 ${op.crew ? 'Astronauts' : 'The servicer'} visited ${g.name}: ${did.join(', ')}.`, 'good'); emit('toast', { msg: `🛠 ${g.name} serviced: ${did.join(', ')}`, kind: 'good' });
+    } else if (op.kind === 'cleanup') {
+      const t = allGroups().find((g) => g.id === op.gid);
+      if (!t) { logEv(`The ${op.name} debris re-entered before the chaser arrived — nothing to do.`, 'info'); continue; }
+      const alive = []; for (let k = 0; k < t.n; k++) if (!(t.gone || []).includes(k)) alive.push(k);
+      const got = r() < 0.08 ? Math.ceil(Math.min(op.n, alive.length) / 2) : Math.min(op.n, alive.length);
+      const take = alive.slice(0, got);
+      if (t.mine) { const g = findG(op.gid); g.gone.push(...take); if (g.gone.length >= g.n) g.reentered = ms; pushUpdate(g); }
+      else { s.cleaned = s.cleaned || {}; s.cleaned[op.srv] = [...new Set([...(s.cleaned[op.srv] || []), ...take])]; s.cleanedN = (s.cleanedN || 0) + 1; pushCleanup(op.srv, s.cleaned[op.srv]); }
+      s.stats.removed = (s.stats.removed || 0) + take.length;
+      if (op.grant && take.length) addMoney(Math.round(op.grant * take.length / op.n), 'Clean Space Fund grant');
+      logEv(`🧹 Chaser captured ${take.length} fragment${take.length === 1 ? '' : 's'} of ${op.name}${got < op.n ? ' (a capture net failed)' : ''} and dragged them down to burn up.`, 'good');
+      emit('toast', { msg: `🧹 ${take.length} pieces of debris removed`, kind: 'good' });
+    }
+  }
+}
+async function pushCleanup(gid, gone) {
+  if (!canPublish() || !gid) return;
+  try { await apiReq('POST', `/satellites/${gid}/cleanup`, { gone }); } catch (e) { const s = sp(); (s.pendingCleanup = s.pendingCleanup || {})[gid] = gone; console.warn('cleanup report failed', e); }
+}
+export async function flushCleanups() { const s = sp(); if (!s || !s.pendingCleanup) return; const p = s.pendingCleanup; s.pendingCleanup = null; for (const [gid, gone] of Object.entries(p)) await pushCleanup(gid, gone); }
+
+// ------------------------------------------------------------------ leaderboards (StarShare server, local fallback)
+export const BOARD = { rows: null, fetched: 0, error: '', loading: false };
+export async function loadBoard(force = false) {
+  if (BOARD.loading || (!force && Date.now() - BOARD.fetched < 5 * 60000)) return;
+  BOARD.loading = true;
+  try { const r = await apiReq('GET', '/satellites/leaderboard', null, false); BOARD.rows = r.players || []; BOARD.error = ''; }
+  catch (e) { BOARD.error = /404|not found/i.test(e.message) ? 'local' : 'offline'; BOARD.rows = null; }
+  BOARD.fetched = Date.now(); BOARD.loading = false; emit('sky');
+}
+// leaderboard rows: {name, sats, debris, deorbited, removed, mag, mine}
+export function boardRows() {
+  const s = sp();
+  if (BOARD.rows) return BOARD.rows.map((p) => ({ name: p.name, sats: p.in_orbit | 0, debris: p.debris | 0, deorbited: p.deorbited | 0, removed: p.removed | 0, launched: p.launched | 0, mag: p.area_albedo > 0 ? magBaseOf(+p.area_albedo, 1) + STD_OFF : null }));
+  return operators().map((o) => ({ name: o.who, sats: o.sats, debris: o.debris, deorbited: o.mine && s ? s.groups.filter((g) => g.deorbit).length : 0, removed: o.mine && s ? s.stats.removed || 0 : 0, mag: o.mag, mine: o.mine }));
+}
+
+// ------------------------------------------------------------------ satellite hunt: a nightly bounty for catching a named satellite
+export function nightSpan(site, ms = G.s.time) {
+  const d = new Date(ms + (site.tz || 0) * 3600000); let noon = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 12) - (site.tz || 0) * 3600000;
+  if (ms < noon) noon -= DAY; // after midnight: still last night
+  const ev = A.nightEvents(noon, site.lat, site.lon); return { t0: ev.nautStart || ev.sunStart || noon + 7 * 3600000, t1: ev.nautEnd || ev.sunEnd || noon + 17 * 3600000 };
+}
+export function newHunt(site) {
+  const s = sp(); const span = nightSpan(site); const t0 = Math.max(G.s.time, span.t0), t1 = span.t1; const r = mulberry32(hashStr('hunt' + Math.floor(t0 / DAY) + site.id + (s.huntRerolls || 0)));
+  const cands = [];
+  for (const re of [/^ISS$/, /^Tiangong$/, /^Hubble/]) { const g = findLandmark(re); if (g) cands.push([g, 0, 250]); }
+  for (const g of SKY.remote) if (g.kind !== 'debris' && r() < 0.4) cands.push([g, Math.floor(r() * Math.max(1, g.n - (g.gone || []).length)), 500]);
+  for (const g of s.groups) if (!g.reentered && g.kind !== 'debris') cands.push([g, 0, 200]);
+  const bright = REAL.groups.filter((g) => !g.landmark && g.owner === 'real satellite'); for (let i = 0; i < 6 && bright.length; i++) cands.push([bright[Math.floor(r() * bright.length)], 0, 350]);
+  let best = null;
+  for (const [g, k, base] of cands.slice(0, 40)) {
+    for (const p of passes(g, k, site.lat, site.lon, t0, t1, 30000)) {
+      if (p.maxEl < 25 || p.minMag > 7.5) continue;
+      const score = p.maxEl / 90 + r() * 0.8 - Math.max(0, p.minMag - 4) * 0.1;
+      if (!best || score > best.score) best = { g, k, p, base, score };
+    }
+  }
+  if (!best) { s.hunt = { day: Math.floor(span.t0 / DAY), site: site.id, none: true }; save(); return s.hunt; }
+  const p = best.p; const reward = Math.round((best.base + Math.max(0, p.minMag - 2) * 60) / 10) * 10;
+  s.hunt = { day: Math.floor(span.t0 / DAY), site: site.id, key: best.g.id, k: best.k, name: best.g.name + (best.g.n > 1 ? ` #${best.k + 1}` : ''), owner: best.g.mine ? 'you' : best.g.owner, real: !!best.g.real, rise: p.rise, top: p.top, set: p.set, maxEl: p.maxEl, mag: p.minMag, reward, done: false };
+  save(); emit('space'); return s.hunt;
+}
+export function rerollHunt(site) { const s = sp(); s.huntRerolls = (s.huntRerolls || 0) + 1; return newHunt(site); }
+// called for every saved light frame: did it catch the hunted satellite?
+export function checkHunt(meta, hits) {
+  const s = G.s && G.s.space; const H = s && s.hunt; if (!H || H.done || H.none || !hits || !hits.length) return false;
+  if (!hits.some((x) => x.key === H.key)) return false;
+  if (meta.t0 < H.rise - 1800000 || meta.t0 > H.set + 1800000) return false;
+  H.done = G.s.time; s.stats.hunts = (s.stats.hunts || 0) + 1;
+  if (!isSandbox()) addMoney(H.reward, `Satellite hunt: ${H.name}`);
+  logEv(`🎯 Caught ${H.name} crossing your frame — bounty +${money(H.reward)}.`, 'good'); emit('toast', { msg: `🎯 Satellite hunt: you caught ${H.name}! +${money(H.reward)}`, kind: 'good' });
+  save(); emit('space'); return true;
+}
+
+// ------------------------------------------------------------------ co-op: guests run the programme through the host
+export const RUNS = {}; // space-telescope runs (owned by Mission Control, mirrored to co-op guests)
+const saveDesign = (d) => { const s = sp(); const c = JSON.parse(JSON.stringify(d)); const i = s.designs.findIndex((x) => x.id === c.id); if (i >= 0) s.designs[i] = c; else s.designs.push(c); save(); emit('space'); return { ok: true }; };
+const deleteDesign = (id) => { const s = sp(); s.designs = s.designs.filter((x) => x.id !== id); save(); emit('space'); return { ok: true }; };
+const renameG = (gid, name) => { const g = findG(gid); if (!g) return { error: 'Unknown satellite' }; g.name = String(name).slice(0, 32) || g.name; save(); emit('space'); return { ok: true }; };
+export const ACT = {
+  research, saveDesign, deleteDesign, sign: signContract, rename: renameG,
+  deorbit: (gid) => { const g = findG(gid); return g ? deorbit(g) : { error: 'Unknown satellite' }; },
+  accept: acceptContract, drop: dropContract, deliver: deliverContract, service: scheduleService, cleanup: scheduleCleanup,
+};
+// actions a co-op guest may ask the host to run (when the host has opened the programme to guests)
+export const HOOKS = {}; // set by Mission Control: observe(gid, plan, target, who), stop(gid)
+export function guestAct(name, args, who) {
+  const s = sp(); if (!s) return { error: 'No game' };
+  if (!s.coop) return { error: 'The host hasn’t opened Mission Control to guests (Overview → Co-op).' };
+  if (HOOKS[name]) return HOOKS[name](...args, who);
+  const fn = ACT[name]; if (!fn) return { error: 'Unknown action' };
+  if (name === 'sign') args[1] = { ...args[1], by: who }; if (name === 'service') args[1] = { ...args[1], by: who };
+  const r = fn(...args); if (r && r.ok && who) logEv(`👥 ${who}: ${name === 'sign' ? 'signed a launch contract' : name === 'research' ? `researched ${TECHS[args[0]] ? TECHS[args[0]].name : args[0]}` : name}.`);
+  return r;
 }

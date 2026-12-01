@@ -585,7 +585,7 @@ async function finishExposure() {
       id: r.id, session: night().id, type: r.type, target: r.target, label: r.label, exp: r.exp, gain: r.gain, offset: r.offset, bin: r.bin,
       filter: r.filter ? r.filter.id : null, temp: +r.sensorTemp.toFixed(1), t0: r.t0, loc: G.s.location,
       cam: r.cam.id, optic: r.opt.id, focal: Math.round(r.opt.focal), fstop: +(r.opt.focal / r.opt.D).toFixed(1), quality: r.quality,
-      meteors: res.meteors || 0, sats: (res.sats || []).map((x) => (x.mine ? '★ ' : '') + x.name + (x.mine ? '' : ` (${x.owner})`)),
+      meteors: res.meteors || 0, sats: (res.sats || []).map((x) => (x.mine ? '★ ' : '') + x.name + (x.mine ? '' : ` (${x.owner})`)), satHits: (res.sats || []).map((x) => ({ key: x.key, name: x.name, mine: !!x.mine, real: !!x.real, flare: !!x.flare })),
       stats: { hfr: +res.stats.hfr.toFixed(2), stars: res.stats.stars, median: Math.round(res.stats.median), ecc: +res.stats.ecc.toFixed(2), sat: res.stats.saturated, trail: +res.trailPx.toFixed(1) },
       recipe: r, scale: res.scale,
     };

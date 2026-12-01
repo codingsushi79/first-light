@@ -860,27 +860,56 @@ export class World {
     const MAX = 5000;
     if (!this.satPts) {
       const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX * 3), 3));
-      geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAX * 3), 3));
-      geo.setAttribute('mag', new THREE.BufferAttribute(new Float32Array(MAX).fill(99), 1));
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((MAX + 8) * 3), 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array((MAX + 8) * 3), 3));
+      geo.setAttribute('mag', new THREE.BufferAttribute(new Float32Array(MAX + 8).fill(99), 1));
       this.satPts = new THREE.Points(geo, this.starMat); this.satPts.frustumCulled = false; this.satPts.renderOrder = -6;
       this.celestial.add(this.satPts);
+      this.satLabels = new THREE.Group(); this.celestial.add(this.satLabels); this.satLabelTex = new Map();
     }
     const now = performance.now(); if (this._satT && now - this._satT < 90) return; this._satT = now;
     const loc = S.locNow(); if (!loc) return;
     const env = S.envAt(G.s.time); const geo = this.satPts.geometry;
-    if (env.sunAlt > -3) { geo.setDrawRange(0, 0); this.satsVisible = []; return; }
-    const vis = SAT.visibleFrom(loc.lat, loc.lon, G.s.time, MAX); this.satsVisible = vis;
+    const vis = env.sunAlt > -3 ? [] : SAT.visibleFrom(loc.lat, loc.lon, G.s.time, MAX); this.satsVisible = vis;
+    const rockets = SAT.rocketsVisible(loc.lat, loc.lon, G.s.time); this.rocketsVisible = rockets;
     const P = geo.attributes.position, C = geo.attributes.color, M = geo.attributes.mag;
-    const tag = this.showConst;
-    for (let i = 0; i < vis.length; i++) {
+    const tag = this.showConst; let i = 0;
+    for (; i < vis.length; i++) {
       const v = vis[i], e = eqVec(v.ra, v.dec).multiplyScalar(SKY_R - 6);
       P.setXYZ(i, e.x, e.y, e.z);
-      if (tag && v.mine) C.setXYZ(i, 1, 0.78, 0.35); else if (v.debris) C.setXYZ(i, 0.9, 0.85, 0.8); else C.setXYZ(i, 0.95, 0.96, 1);
+      if (tag && v.mine) C.setXYZ(i, 1, 0.78, 0.35); else if (tag && v.real && v.g.landmark) C.setXYZ(i, 0.7, 0.9, 1); else if (v.debris) C.setXYZ(i, 0.9, 0.85, 0.8); else C.setXYZ(i, 0.95, 0.96, 1);
       M.setX(i, v.mag + env.clouds * 2.5);
     }
-    geo.setDrawRange(0, vis.length);
+    for (const r of rockets) { // your rocket's engine plume (and the flash if it fails)
+      const e = eqVec(r.ra, r.dec).multiplyScalar(SKY_R - 6); P.setXYZ(i, e.x, e.y, e.z);
+      if (r.boom) C.setXYZ(i, 1, 0.55, 0.25); else C.setXYZ(i, 1, 0.86, 0.62);
+      M.setX(i, r.mag + env.clouds * 2); i++;
+    }
+    geo.setDrawRange(0, i);
     P.needsUpdate = C.needsUpdate = M.needsUpdate = true;
+    // names next to your satellites, the famous ones and your rockets while constellations are shown (C)
+    const fade = this.constFade || 0; const labels = [];
+    if (fade > 0.02) {
+      for (const r of rockets) labels.push([r.ra, r.dec, `🚀 ${r.name}${r.boom ? ' — anomaly!' : ''}`, '#ffcf8a']);
+      for (const v of vis) if (labels.length < 18 && (v.mine || (v.real && v.g.landmark)) && v.mag < 9) labels.push([v.ra, v.dec, v.mine ? `★ ${v.g.n > 1 ? `${v.name} #${v.k + 1}` : v.name}` : v.name, v.mine ? '#ffd98a' : '#b9dcff']);
+    }
+    const kids = this.satLabels.children;
+    for (let j = 0; j < Math.max(labels.length, kids.length); j++) {
+      let sp = kids[j];
+      if (j >= labels.length) { if (sp) sp.visible = false; continue; }
+      const [ra, dec, text, color] = labels[j];
+      if (!sp) { sp = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, toneMapped: false })); sp.renderOrder = -4; this.satLabels.add(sp); }
+      const key = text + color; let tex = this.satLabelTex.get(key);
+      if (!tex) {
+        const c = document.createElement('canvas'); c.width = 512; c.height = 64; const x = c.getContext('2d');
+        x.font = '500 28px "IBM Plex Sans", system-ui'; x.fillStyle = color; x.textAlign = 'left'; x.textBaseline = 'middle'; x.shadowColor = 'rgba(0,0,0,.9)'; x.shadowBlur = 6; x.fillText(text, 8, 32);
+        tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; this.satLabelTex.set(key, tex);
+        if (this.satLabelTex.size > 200) { const k0 = this.satLabelTex.keys().next().value; this.satLabelTex.get(k0).dispose(); this.satLabelTex.delete(k0); }
+      }
+      if (sp.material.map !== tex) { sp.material.map = tex; sp.material.needsUpdate = true; }
+      sp.material.opacity = fade * 0.9; sp.visible = true;
+      const e = eqVec(ra, dec - 0.9).multiplyScalar(SKY_R - 22); sp.position.copy(e); sp.center.set(0, 0.5); sp.scale.set(230, 29, 1);
+    }
   }
   // screen position of a sky direction (for HUD markers); null when behind the camera
   projectAltAz(alt, az) {

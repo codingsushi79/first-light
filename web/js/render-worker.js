@@ -7,6 +7,7 @@ import { horizonAlt } from './gear.js';
 import { drawBodies, luckySeeing } from './bodies.js';
 import { auroraAt } from './aurora.js';
 import { renderHips, tileUrl } from './hips.js';
+import { detectTrails, maskTrails } from './trails.js';
 
 const HIPS_DSS = 'CDS/P/DSS2/color', HIPS_MEL = 'CDS/P/Mellinger/color';
 const TILE_MIRROR = 'https://skies.esac.esa.int/DSSColor'; // ESA mirror of DSS2 color HiPS tiles (CORS-enabled)
@@ -549,7 +550,7 @@ async function renderFrame(r, opts = {}) {
         }
         drawn = true; void fm;
       }
-      if (drawn) out.sats.push({ name: st.name, owner: st.owner, mine: st.mine, debris: st.debris });
+      if (drawn) out.sats.push({ name: st.name, owner: st.owner, mine: st.mine, debris: st.debris, real: !!st.real, key: st.key, flare: !!st.flare });
     }
     if (r.bodies && r.bodies.length) out.bodies = drawBodies(objE, r.bodies, {
       W, H, nc, mono, scale, flt: r.filter, qeBand, qe: cam.qe, photons: area * throughput * t / (r.roi ? 1 : k * k), toPix, pixToEN, zenDir, pathAt: (f) => pathAt(r.path, f),
@@ -1037,6 +1038,8 @@ async function stack(job, progress) {
   const ref = lights[0];
   const n = lights.length;
   let W, H, nc, scale;
+  const trailLines = [];
+  let trailsFound = 0;
   const calibrated = async (rec, i, phase) => {
     progress(`${phase}: light ${i + 1}/${n}`, phase === 'Registering' ? 0.3 + 0.35 * i / n : 0.65 + 0.33 * i / n);
     const fr = await getFrame(rec);
@@ -1054,6 +1057,14 @@ async function stack(job, progress) {
         o[j] = v;
       }
       outCh.push(o);
+    }
+    // satellite-trail rejection: find straight streaks in this sub and mark them as "no data"
+    if (job.trails) {
+      if (!trailLines[i]) {
+        const L = new Float32Array(W * H); for (const a of outCh) for (let j = 0; j < L.length; j++) L[j] += a[j];
+        trailLines[i] = detectTrails(L, W, H); trailsFound += trailLines[i].length;
+      }
+      if (trailLines[i].length) maskTrails(outCh, W, H, trailLines[i]);
     }
     return { fr, ch: outCh };
   };
@@ -1127,7 +1138,7 @@ async function stack(job, progress) {
   }
   progress('Done', 1);
   const cov = new Float32Array(W * H); for (let j = 0; j < W * H; j++) cov[j] = cnt[j] / n;
-  return { W, H, nc, data: result, coverage: cov, refPointing: midPointing(ref), scale };
+  return { W, H, nc, data: result, coverage: cov, refPointing: midPointing(ref), scale, trails: trailsFound, trailSubs: trailLines.filter((l) => l && l.length).length };
 }
 
 // ---------- framing assistant image ----------

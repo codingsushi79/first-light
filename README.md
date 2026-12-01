@@ -67,6 +67,31 @@ millisecond frames). DeepStack → *Planetary videos* keeps the sharpest frames 
 PixelLab's **wavelets** bring the detail out. Low planets suffer atmospheric dispersion — use an ADC
 or *RGB align*.
 
+## New in 0.6: a living, shared sky
+- **Real satellites.** The ISS, Tiangong, Hubble and the ~150 brightest objects in orbit fly on their real orbits
+  (CelesTrak elements, refreshed every few hours). Mission Control → Tracker can switch on *every* Starlink and OneWeb
+  satellite (~12,000) for realistically busy dusk skies, or turn real satellites off.
+- **Trail rejection.** DeepStack finds straight streaks in every sub and masks them before integration, so even a short
+  stack comes out clean. PixelLab can paint trails out of a finished image (scripts: `process … trails=on`).
+- **Satellite hunt & flares.** Each night the Tracker posts a bounty for catching a named satellite in a frame during its
+  pass, and predicts flares, when a solar panel glints several magnitudes brighter for a second.
+- **Space-qualified cameras.** Research *Flight cameras*, then buy rad-tolerant CubeSat cameras, flight CMOS and sCMOS
+  sensors, a 4K science CCD and a 150 MP focal-plane mosaic in AstroMart. In orbit they run colder, collect far fewer hot
+  pixels, reject cosmic rays on-chip and rarely fail. Ground cameras in orbit can be killed by radiation.
+- **Dark & Quiet Skies levy.** Every satellite brighter than mag 7 overhead pays a daily levy for the light it adds to the
+  sky. Dark coatings and visors shrink it.
+- **Contracts board.** Universities, museums and magazines pay for space-telescope data: deep images, narrowband,
+  diffraction-limited work, each with a resolution, aperture and integration requirement and a deadline.
+- **Servicing missions.** Robotic or crewed visits repair a dead bus, swap in a new camera (the old one comes home),
+  add a filter wheel or re-boost a decaying orbit.
+- **Debris removal.** Chaser spacecraft drag fragments of anyone's debris down. Cleaning other players' debris earns a grant.
+- **Watch your launches.** Rockets fly from real pads (Cape Canaveral, Vandenberg, Starbase, Mahia, Kourou). Book a night
+  launch and, if you're close enough, watch the plume climb from the field. Press **C** to label your satellites, the
+  famous ones and your rockets in the sky.
+- **Co-op space programme.** The host can open Mission Control to guests, who then research, design, launch, take
+  contracts and run the space telescopes from their own laptops, spending the shared funds.
+- **Leaderboards.** Most satellites, darkest fleets and cleanest operators, across all StarShare players.
+
 ## New in 0.5: satellites — your own space programme
 Open **Mission Control** on the laptop (🛰 in the dock).
 - **Research** a 51-node tech tree paid for with the money your photos earn: CubeSat buses (1U → 3U → 6U → 12U),
@@ -123,7 +148,7 @@ Open **Mission Control** on the laptop (🛰 in the dock).
   window snapping on the laptop; frames now render at 2048 px (Settings: up to 4096).
 
 ## StarShare server
-`server/` is the global StarShare API (Vercel serverless function + Postgres) — shared images and everyone's satellites. Deploy it with
+`server/` is the global StarShare API (Vercel serverless function + Postgres) — shared images, everyone's satellites, debris clean-ups and the space leaderboards. Deploy it with
 `vercel deploy --prod` from that folder after setting `DATABASE_URL` in the Vercel project; the
 schema is created automatically. The game talks to `https://first-light-starshare.vercel.app`
 (change `API` in `web/js/starshare-net.js` for your own deployment).

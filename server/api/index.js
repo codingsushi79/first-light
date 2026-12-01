@@ -21,6 +21,8 @@ function migrate() {
     // Kept non-fatal so a problem here can never take down the image routes.
     try { await sql`create table if not exists satellites (id uuid primary key default gen_random_uuid(), player_id uuid references players(id) on delete cascade, name text not null, cls text not null, n int not null, planes int default 1, phasing int default 1, alt real not null, inc real not null, raan real not null, u0 real not null, area real not null, albedo real not null, bstar real default 1, insert_alt real, raise_days real default 0, spread_days real default 1, life_days real default 1000, keep real default 0, sail boolean default false, panels real default 0, gone jsonb default '[]'::jsonb, deorbit_real timestamptz, deorbit_alt real, deorbit_days real, created timestamptz default now(), expires timestamptz not null)`;
     await sql`create index if not exists satellites_expires on satellites (expires)`; } catch (e) { console.error('satellites migration', e); }
+    // 0.6: debris removal by any player, for the cleanest-operator leaderboard
+    try { await sql`create table if not exists sat_cleanups (id bigserial primary key, player_id uuid references players(id) on delete cascade, sat_id uuid references satellites(id) on delete cascade, n int not null, created timestamptz default now())`; } catch (e) { console.error('cleanups migration', e); }
   })().catch((e) => { migrated = null; throw e; }));
 }
 
@@ -167,6 +169,34 @@ async function route(req, res, path) {
         now() + make_interval(hours => ${Math.round(hours)}))
       returning id, created`;
     return { id: rows[0].id, created: rows[0].created };
+  }
+  if (method === 'GET' && path === '/satellites/leaderboard') {
+    // per operator: what's up now, what they launched in total, how many groups they de-orbited and how much debris they cleaned up
+    const rows = await sql`select pl.name,
+        (coalesce(sum(s.n - jsonb_array_length(s.gone)) filter (where s.expires > now() and s.cls <> 'debris'), 0))::int as in_orbit,
+        (coalesce(sum(s.n - jsonb_array_length(s.gone)) filter (where s.expires > now() and s.cls = 'debris'), 0))::int as debris,
+        (coalesce(sum(s.n) filter (where s.cls <> 'debris'), 0))::int as launched,
+        (count(*) filter (where s.deorbit_real is not null))::int as deorbited,
+        (coalesce(sum(s.n * s.area * s.albedo) filter (where s.expires > now() and s.cls <> 'debris'), 0) / nullif(sum(s.n) filter (where s.expires > now() and s.cls <> 'debris'), 0))::real as area_albedo,
+        (select coalesce(sum(c.n), 0)::int from sat_cleanups c where c.player_id = pl.id) as removed
+      from players pl left join satellites s on s.player_id = pl.id and s.created > now() - interval '120 days'
+      where s.id is not null or exists (select 1 from sat_cleanups c where c.player_id = pl.id)
+      group by pl.id, pl.name order by in_orbit desc limit 100`;
+    res.setHeader('Cache-Control', 'public, max-age=120');
+    return { players: rows };
+  }
+  if ((m = /^\/satellites\/([0-9a-f-]{36})\/cleanup$/.exec(path)) && method === 'POST') {
+    // anyone may drag someone else's debris down (it only ever removes fragments)
+    const me = await auth(req);
+    const row = await sql`select id, n, cls, gone from satellites where id = ${m[1]} and expires > now()`;
+    if (!row.length) bad('Not found', 404);
+    if (row[0].cls !== 'debris') bad('Only debris can be removed', 403);
+    const add = Array.isArray(body.gone) ? body.gone.map((x) => Math.round(Number(x))).filter((x) => x >= 0 && x < row[0].n) : [];
+    const before = new Set(row[0].gone || []); const merged = [...new Set([...before, ...add])].slice(0, 400);
+    const fresh = merged.length - before.size; if (fresh <= 0) return { ok: true, removed: 0 };
+    await sql`update satellites set gone = ${JSON.stringify(merged)}::jsonb, expires = case when ${merged.length} >= n then now() else expires end where id = ${m[1]}`;
+    await sql`insert into sat_cleanups (player_id, sat_id, n) values (${me.id}, ${m[1]}, ${fresh})`;
+    return { ok: true, removed: fresh };
   }
   if ((m = /^\/satellites\/([0-9a-f-]{36})$/.exec(path)) && method === 'POST') {
     const me = await auth(req);

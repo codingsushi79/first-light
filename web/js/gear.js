@@ -92,6 +92,32 @@ export const CAMERAS = [
     w: 6252, h: 4176, pix: 3.76, qe: 0.8, qeRGB: [0.9, 1, 0.83], haFactor: 1.0, bits: 16, fw: 51000, gainMax: 450, e0: 0.78, hcg: 125, rnLCG: 3.3, rnHCG: 1.0, offset: 50,
     cooled: true, deltaT: 35, dark25: 0.04, hot: 0.0002, ampGlow: 0,
     desc: 'APS-C IMX571 color camera with DPS hot-pixel correction.' },
+  // ---- space-qualified cameras: built to fly on your satellites (research them in Mission Control → Flight cameras).
+  // In orbit they bolt to a cold finger, shrug off radiation and reject cosmic rays on-chip; on Earth they have no cooler or housing.
+  { id: 'sp_cube_osc', kind: 'camera', brand: 'Space-qualified', name: 'Rad-tolerant CubeSat camera — 12 MP color', price: 2600, weight: 0.18, type: 'astro', mono: false, needTech: 'cam_cube',
+    w: 4096, h: 3000, pix: 3.45, qe: 0.7, qeRGB: [0.9, 1, 0.82], haFactor: 1.0, bits: 12, fw: 10500, gainMax: 240, e0: 0.6, hcg: 999, rnLCG: 2.4, rnHCG: 2.4, offset: 30,
+    cooled: false, dark25: 0.25, hot: 0.0003, ampGlow: 0, space: { radHard: 0.35, coldFinger: -6, power: 1.1, crReject: 0.3, failDay: 0.0002 },
+    desc: 'A matchbox-sized board camera with radiation-screened parts and latch-up protection, made to fit a 3U CubeSat. On the ground: uncooled and warm.' },
+  { id: 'sp_cube_mono', kind: 'camera', brand: 'Space-qualified', name: 'Rad-tolerant CubeSat camera — 12 MP mono', price: 2900, weight: 0.18, type: 'astro', mono: true, needTech: 'cam_cube',
+    w: 4096, h: 3000, pix: 3.45, qe: 0.78, bits: 12, fw: 10500, gainMax: 240, e0: 0.6, hcg: 999, rnLCG: 2.4, rnHCG: 2.4, offset: 30,
+    cooled: false, dark25: 0.25, hot: 0.0003, ampGlow: 0, space: { radHard: 0.35, coldFinger: -6, power: 1.1, crReject: 0.3, failDay: 0.0002 },
+    desc: 'The monochrome version: pair it with an onboard filter wheel for narrowband from a CubeSat.' },
+  { id: 'sp_cmos_osc', kind: 'camera', brand: 'Space-qualified', name: 'Flight CMOS 26 MP color (rad-screened APS-C)', price: 14500, weight: 0.35, type: 'astro', mono: false, needTech: 'cam_flight',
+    w: 6248, h: 4176, pix: 3.76, qe: 0.8, qeRGB: [0.9, 1, 0.83], haFactor: 1.0, bits: 16, fw: 50000, gainMax: 300, e0: 0.78, hcg: 100, rnLCG: 3.3, rnHCG: 1.0, offset: 50,
+    cooled: false, dark25: 0.06, hot: 0.00015, ampGlow: 0, space: { radHard: 0.2, coldFinger: -14, power: 2.2, crReject: 0.5, failDay: 0.00008 },
+    desc: 'A modern APS-C sensor from a lot that survived proton-beam testing, on a flight board with a thermal strap. Multi-read cosmic-ray rejection.' },
+  { id: 'sp_scmos_mono', kind: 'camera', brand: 'Space-qualified', name: 'Flight sCMOS 4K mono (BSI, 6.5 µm)', price: 32000, weight: 0.9, type: 'astro', mono: true, needTech: 'cam_flight',
+    w: 4096, h: 4096, pix: 6.5, qe: 0.95, bits: 16, fw: 80000, gainMax: 200, e0: 1.25, hcg: 100, rnLCG: 2.0, rnHCG: 1.1, offset: 50,
+    cooled: false, dark25: 0.15, hot: 0.0001, ampGlow: 0, space: { radHard: 0.2, coldFinger: -18, power: 3.5, crReject: 0.65, failDay: 0.00006 },
+    desc: 'Big back-illuminated pixels with 95% QE, matched to long-focal-length space telescopes. On-chip cosmic-ray rejection.' },
+  { id: 'sp_ccd', kind: 'camera', brand: 'Space-qualified', name: 'Science CCD 4K × 4K (deep-depletion, 15 µm)', price: 120000, weight: 3.5, type: 'astro', mono: true, needTech: 'cam_science',
+    w: 4096, h: 4096, pix: 15, qe: 0.95, bits: 16, fw: 350000, gainMax: 0, e0: 5.4, hcg: 999, rnLCG: 2.8, rnHCG: 2.8, offset: 50,
+    cooled: false, dark25: 18, hot: 0.0004, ampGlow: 0, space: { radHard: 0.6, coldFinger: -25, power: 6, crReject: 0, failDay: 0.00003 },
+    desc: 'An observatory-grade CCD with a 350 000 e⁻ full well. Needs a cryocooler: almost useless warm, flawless at −100 °C. Radiation slowly degrades it.' },
+  { id: 'sp_mosaic', kind: 'camera', brand: 'Space-qualified', name: 'Focal-plane mosaic — 150 MP (4 × 4 CMOS, 10 µm)', price: 650000, weight: 22, type: 'astro', mono: true, needTech: 'cam_mosaic',
+    w: 12288, h: 12288, pix: 10, qe: 0.9, bits: 16, fw: 120000, gainMax: 100, e0: 2.0, hcg: 60, rnLCG: 2.6, rnHCG: 1.6, offset: 50,
+    cooled: false, dark25: 0.3, hot: 0.0001, ampGlow: 0, space: { radHard: 0.15, coldFinger: -30, power: 40, crReject: 0.7, failDay: 0.00003 },
+    desc: 'Sixteen tiled sensors on a silicon-carbide plate: a survey camera for a flagship observatory. Each raw frame is 300 MB.' },
 ];
 
 export const OPTICS = [

@@ -3,8 +3,9 @@
 import * as A from './astro.js';
 import { G, on, emit, save, addMoney, isSandbox } from './state.js';
 import { cat } from './catalog.js';
-import { LOC, money } from './gear.js';
+import { LOC, GEAR, money } from './gear.js';
 import { toast } from './wm.js';
+import * as SAT from './space.js';
 
 export function logbook() {
   const l = G.s.logbook || (G.s.logbook = { messier: {}, bodies: {}, sites: {}, aurora: 0, nights: {}, ach: {}, seenFrames: 0 });
@@ -49,6 +50,18 @@ export const ACHIEVEMENTS = [
   ['sat-50', 'Constellation', 'Have 50 working satellites in orbit at once.', 3000, (l, s) => !!(s.space && s.space.groups.filter((g) => !g.reentered && g.kind !== 'debris').reduce((a, g) => a + g.n - g.gone.length - g.failed.length, 0) >= 50)],
   ['sat-hubble', 'Hubble’s Heir', 'Launch a 2.4 m (or larger) space telescope.', 20000, (l, s) => !!(s.space && s.space.groups.some((g) => g.optic === 'so_rc2400' || g.optic === 'so_rc4000'))],
   ['sat-clean', 'Leave No Trace', 'De-orbit one of your satellites on purpose.', 400, (l, s) => !!(s.space && s.space.groups.some((g) => g.deorbit))],
+  ['sat-iss', 'Station Spotter', 'Catch the International Space Station crossing one of your frames.', 300, (l) => !!l.iss],
+  ['sat-hubble-trail', 'Telescope in a Telescope', 'Catch the Hubble Space Telescope crossing one of your frames.', 400, (l) => !!l.hubble],
+  ['sat-flare', 'Flare Catcher', 'Catch a satellite flare (a panel glinting in the Sun) in a light frame.', 500, (l) => !!l.flare],
+  ['sat-neighbour', 'Neighbours', 'Catch another player’s satellite in one of your frames.', 250, (l) => !!l.otherTrail],
+  ['sat-hunt', 'Satellite Hunter', 'Win a satellite-hunt bounty from the Tracker.', 300, (l, s) => !!(s.space && (s.space.stats.hunts || 0) >= 1)],
+  ['sat-hunt10', 'Big-Game Hunter', 'Win 10 satellite-hunt bounties.', 2500, (l, s) => !!(s.space && (s.space.stats.hunts || 0) >= 10)],
+  ['sat-contract', 'For Hire', 'Deliver a space-telescope job from the contracts board.', 1000, (l, s) => !!(s.space && (s.space.stats.contracts || 0) >= 1)],
+  ['sat-contract-big', 'Observatory for Hire', 'Deliver a hard or flagship job from the contracts board.', 25000, (l, s) => !!(s.space && (s.space.stats.bigContracts || 0) >= 1)],
+  ['sat-service', 'House Call', 'Service one of your satellites in orbit.', 2000, (l, s) => !!(s.space && (s.space.stats.serviced || 0) >= 1)],
+  ['sat-janitor', 'Space Janitor', 'Remove 25 pieces of orbital debris.', 3000, (l, s) => !!(s.space && (s.space.stats.removed || 0) >= 25)],
+  ['sat-dark', 'Astronomer-Friendly', 'Fly a constellation of 20+ SmallSats (or bigger) that pays no sky levy — fainter than mag 7.', 1500, (l, s) => !!(s.space && s.space.groups.some((g) => !g.reentered && g.kind !== 'debris' && g.design && (g.cls !== 'cube') && g.n - g.gone.length >= 20 && SAT.levyPerSat(g.magBase) === 0))],
+  ['sat-spacecam', 'Flight Hardware', 'Launch a space telescope with a space-qualified camera.', 1000, (l, s) => !!(s.space && s.space.groups.some((g) => g.camera && GEAR[g.camera] && GEAR[g.camera].space))],
 ];
 
 // Which Messier objects / planets a frame captured
@@ -72,6 +85,15 @@ export function initAchievements() {
     l.sites[n.loc] = l.sites[n.loc] || G.s.time;
     if (site === 'orbit' && meta.type === 'light') l.spaceFrame = l.spaceFrame || G.s.time;
     if ((meta.sats || []).some((x) => x.startsWith('★'))) l.ownTrail = l.ownTrail || G.s.time;
+    const hits = meta.satHits || [];
+    if (meta.type === 'light' && hits.length) {
+      if (hits.some((x) => x.flare)) l.flare = l.flare || G.s.time;
+      if (hits.some((x) => x.real && x.name === 'ISS')) l.iss = l.iss || G.s.time;
+      if (hits.some((x) => x.real && /^Hubble/.test(x.name))) l.hubble = l.hubble || G.s.time;
+      if (hits.some((x) => !x.mine && !x.real)) l.otherTrail = l.otherTrail || G.s.time;
+      l.trails = (l.trails || 0) + hits.length;
+      if (!G.guest) SAT.checkHunt(meta, hits);
+    }
     const { m, b } = framesTargets(meta);
     const tonight = l.nights[n.id] || (l.nights[n.id] = []);
     for (const id of m) { if (!l.messier[id]) l.messier[id] = { t: G.s.time, loc: n.loc }; if (!tonight.includes(id)) tonight.push(id); }

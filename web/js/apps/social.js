@@ -9,6 +9,7 @@ import { cat } from '../catalog.js';
 import * as S from '../session.js';
 import * as A from '../astro.js';
 import { mulberry32, hashStr } from '../util.js';
+import * as SAT from '../space.js';
 
 // ============================== scoring ==============================
 // Planetary / lunar images are judged on resolved detail, exposure and processing — not on stars & background.
@@ -258,7 +259,7 @@ export const shopApp = {
   open(body) {
     const cats = [['camera', 'Cameras', CAMERAS], ['optic', 'Lenses & Telescopes', OPTICS], ['mount', 'Mounts', MOUNTS], ['filter', 'Filters', FILTERS], ['corrector', 'Correctors', CORRECTORS], ['acc', 'Accessories', ACCESSORIES], ['storage', 'Storage', STORAGE]];
     let cur = 'camera', brand = 'all', q = '', sortBy = 'brand', ownedOnly = false;
-    const SUB = { camera: (g) => (g.type === 'dslr' ? 'DSLR & mirrorless' : g.planetary ? 'Planetary' : g.guideOnly ? 'Guide' : g.mono ? 'Cooled mono' : 'Cooled color'),
+    const SUB = { camera: (g) => (g.space ? 'Space-qualified (for satellites)' : g.type === 'dslr' ? 'DSLR & mirrorless' : g.planetary ? 'Planetary' : g.guideOnly ? 'Guide' : g.mono ? 'Cooled mono' : 'Cooled color'),
       optic: (g) => (g.type === 'lens' ? 'Camera lenses' : g.type === 'refractor' ? 'Refractors' : g.type === 'newtonian' ? 'Newtonians' : g.type === 'sct' || g.type === 'mak' ? 'Catadioptrics (SCT / Mak)' : 'Astrographs'),
       mount: (g) => (g.type === 'fixed' ? 'Tripods' : !g.goto ? 'Star trackers' : g.type === 'altaz' ? 'Alt-az' : g.payload >= 20 ? 'Heavy-duty EQ' : 'Equatorial'),
       filter: (g) => (g.monoOnly ? 'LRGB (mono)' : g.cont && g.cont[0] < 0.2 && g.cont[1] < 0.2 ? 'Narrowband' : 'Light pollution & broadband'),
@@ -270,6 +271,7 @@ export const shopApp = {
     const main = h('div', { class: 'shop-main' }, tools, list);
     body.append(h('div', { class: 'shop-root' }, h('div', { class: 'shop-side' }, h('div', { class: 'shop-logo' }, 'AstroMart'), bal, search, nav), main));
     function specs(g) {
+      if (g.kind === 'camera' && g.space) return [`${g.mono ? 'Mono' : 'Color'} · ${(g.w * g.pix / 1000).toFixed(1)}×${(g.h * g.pix / 1000).toFixed(1)}mm · ${(g.w * g.h / 1e6).toFixed(1)} MP · ${g.pix}µm · QE ${Math.round(g.qe * 100)}%`, `In orbit: ${g.space.coldFinger}°C cold finger · ${Math.round((1 - g.space.radHard) * 100)}% less radiation damage${g.space.crReject ? ` · ${Math.round(g.space.crReject * 100)}% cosmic-ray rejection` : ''} · ${g.space.power} W`, `On Earth: uncooled, no housing · read noise ${g.rnHCG === g.rnLCG ? g.rnLCG : `${g.rnHCG}–${g.rnLCG}`} e⁻`];
       if (g.kind === 'camera') return [`${g.mono ? 'Mono' : 'Color'} · ${(g.w * g.pix / 1000).toFixed(1)}×${(g.h * g.pix / 1000).toFixed(1)}mm · ${(g.w * g.h / 1e6).toFixed(1)} MP`, `${g.pix}µm pixels · QE ${Math.round(g.qe * 100)}% · ${g.bits}-bit`, g.type === 'dslr' ? `Read noise ${g.rnHigh}–${g.rnLow} e⁻ · Hα ${Math.round((g.haFactor ?? 1) * 100)}%` : `Read noise ${g.rnHCG}–${g.rnLCG} e⁻ · ${g.cooled ? 'TEC cooled Δ' + g.deltaT + '°C' : 'uncooled'}${g.ampGlow > 5 ? ' · amp glow' : ''}`];
       if (g.kind === 'optic') return g.type === 'lens' ? [g.zoom ? `${g.zoom[0]}–${g.zoom[1]}mm f/${g.fMinAt[0]}–${g.fMinAt[1]}` : `${g.focal}mm f/${g.fMin}`, `Camera lens · ${g.weight} kg`] : [`${g.D}mm aperture · ${g.focal}mm · f/${(g.focal / g.D).toFixed(1)}`, `${g.type}${g.obstruction ? ' · ' + Math.round(g.obstruction * 100) + '% obstruction' : ''} · ${g.weight} kg`];
       if (g.kind === 'mount') return [`${g.type === 'fixed' ? 'No tracking' : g.type === 'eq' ? 'Equatorial' : 'Alt-azimuth'} · payload ${g.payload} kg`, `${g.goto ? 'GoTo' : 'Manual pointing'} · ${g.computer ? 'PC control' : 'no PC control'} · PE ±${g.pe}″`];
@@ -284,6 +286,7 @@ export const shopApp = {
         const b = owned && (isSandbox() || G.guest) ? h('span', { class: 'muted small' }, inRig ? 'In use' : 'Owned') : owned ? h('button', { class: 'btn small', disabled: inRig || g.price === 0, title: inRig ? 'Currently mounted in your rig' : '', onclick: async () => {
           if (await confirmDlg('Sell used', `Sell your ${g.name} for ${money(sellPrice)} on the used market?`, 'Sell')) { G.s.inventory = G.s.inventory.filter((x) => x !== g.id); addMoney(sellPrice, 'Sold ' + g.name); render(); }
         } }, inRig ? 'In use' : `Sell ${money(sellPrice)}`)
+          : g.needTech && !isSandbox() && !SAT.has(g.needTech) ? h('button', { class: 'btn small', disabled: true, title: 'Research it in Mission Control → Flight cameras' }, `🔒 ${SAT.TECHS[g.needTech].name}`)
           : h('button', { class: 'btn primary small', disabled: G.s.money < g.price || G.guest, onclick: async () => {
             if (await confirmDlg('Buy', `Buy ${g.name} for ${money(g.price)}?`, 'Buy')) { addMoney(-g.price, 'Bought ' + g.name); G.s.inventory.push(g.id); emit('bought', g); toast(g.kind === 'storage' ? `💾 ${g.name} installed — ${fmtBytes(usage().free)} free now.` : `📦 ${g.name} delivered! Mount it via Field view → Change gear.`, 'good', 6000); save(true); render(); }
           } }, g.price ? money(g.price) : 'Free');

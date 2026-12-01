@@ -3,6 +3,7 @@
 import Peer from 'peerjs';
 import { G, emit, on, idbSet } from './state.js';
 import * as S from './session.js';
+import * as SAT from './space.js';
 
 const PREFIX = 'firstlight-coop-';
 const COLORS = ['#8fd3ff', '#ffb547', '#9fe3a8', '#ff7a9c', '#c39bff', '#ffe066'];
@@ -140,6 +141,7 @@ function dropPeer(id) {
   emit('mpplayers', MP.players);
 }
 function broadcast(msg) { for (const c of MP.conns.values()) if (c.open) c.send(msg); }
+function runsOut() { const o = {}; for (const [gid, R] of Object.entries(SAT.RUNS)) o[gid] = { running: !!R.running, abort: !!R.abort, log: (R.log || []).slice(0, 40) }; return o; }
 function playersOut() { return Object.values(MP.players).map((p) => ({ id: p.id, name: p.name, color: p.color, pose: p.pose, host: !!p.host })); }
 
 function fullState() {
@@ -165,8 +167,12 @@ function startHostLoops() {
     if (MP.conns.size) broadcast(snapshot());
     emit('mpplayers', MP.players);
   }, 150);
-  // every captured frame (from anyone) goes to everyone
+  // every captured frame (from anyone) goes to everyone — including frames from the space telescopes
   on('frame', (fr) => { if (MP.role === 'host' && MP.conns.size) sendFrame(fr); });
+  on('spaceframe', (fr) => { if (MP.role === 'host' && MP.conns.size) sendFrame(fr); });
+  // the space programme (Mission Control) is mirrored to guests, at most once a second
+  let spT = null; const spaceSync = () => { if (MP.role !== 'host' || !MP.conns.size || spT) return; spT = setTimeout(() => { spT = null; if (G.s && G.s.space) broadcast({ t: 'space', space: G.s.space, runs: runsOut() }); }, 700); };
+  on('space', spaceSync); on('spacerun', spaceSync); on('money', spaceSync);
   on('night', () => { if (MP.role === 'host') broadcast({ t: 'full', state: fullState() }); });
 }
 async function sendFrame(fr) {
@@ -179,6 +185,11 @@ async function hostHandle(conn, msg) {
   if (msg.t === 'chat') { const p = MP.players[conn.peer]; const text = String(msg.text).slice(0, 300); addChat(p ? p.name : '?', text, p && p.color); broadcast({ t: 'chat', from: p ? p.name : '?', color: p && p.color, text }); return; }
   if (msg.t === 'rpc') {
     const reply = (ok, value) => conn.open && conn.send({ t: 'res', id: msg.id, ok, value });
+    if (msg.fn === 'space') { // Mission Control actions from a guest (only if the host opened the programme)
+      try { const who = MP.players[conn.peer]; const v = await SAT.guestAct(String(msg.args[0]), msg.args[1] || [], who ? who.name : 'A guest'); reply(true, v === undefined ? null : JSON.parse(JSON.stringify(v))); }
+      catch (e) { reply(false, e.message || String(e)); }
+      return;
+    }
     try {
       if (HOST_ONLY.has(msg.fn)) throw new Error('Only the host can do that.');
       const fn = S.LOCAL[msg.fn]; if (!fn) throw new Error('Unknown action ' + msg.fn);
@@ -248,6 +259,11 @@ async function clientHandle(msg) {
   if (msg.t === 'snap') return applySnap(msg);
   if (msg.t === 'full') return applyFull(msg.state);
   if (msg.t === 'chat') return addChat(msg.from, msg.text, msg.color);
+  if (msg.t === 'space') {
+    if (G.s) { const cur = G.s.space; if (cur && typeof cur === 'object') { for (const k of Object.keys(cur)) delete cur[k]; Object.assign(cur, msg.space); } else G.s.space = msg.space; }
+    for (const [gid, r] of Object.entries(msg.runs || {})) { const R = SAT.RUNS[gid] || (SAT.RUNS[gid] = { thumbs: [], preview: null, ui: null }); R.running = r.running; R.abort = r.abort; R.log = r.log; R.mirror = true; }
+    emit('space'); emit('spacerun'); return;
+  }
   if (msg.t === 'res') {
     const p = MP.pending.get(msg.id); if (!p) return; MP.pending.delete(msg.id);
     msg.ok ? p.resolve(msg.value) : (p.fn === 'expose' ? p.reject(new Error(msg.value)) : p.resolve({ error: msg.value }));

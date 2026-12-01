@@ -6,6 +6,7 @@ import { G, on, off, emit, save, fmtTime, fmtDate, fmtDur, idbGet, idbSet, idbDe
 import { GEAR, LOC, FILTERS, filterLabel, filterBand } from '../gear.js';
 import { viewRecipe, stackJob } from '../imaging.js';
 import { uid } from '../util.js';
+import { detectTrails, inpaintTrails } from '../trails.js';
 import { scoreImage } from './social.js';
 import { cat } from '../catalog.js';
 import { luckySeeing } from '../bodies.js';
@@ -150,7 +151,7 @@ export const stackerApp = {
     const left = h('div', { class: 'st-left' }); const right = h('div', { class: 'st-right' });
     body.append(h('div', { class: 'st-root' }, left, right));
     let selKey = null; let chosen = new Set();
-    const opts = { method: 'kappa', kappa: 2.5, darks: true, flats: true, bias: true };
+    const opts = { method: 'kappa', kappa: 2.5, darks: true, flats: true, bias: true, trails: true };
     function lightGroups() {
       const g = {};
       for (const f of G.s.frames) if (f.type === 'light') { const k = `${f.target || 'Untitled'}|${f.cam}|${f.optic}|${f.focal}|${f.filter || ''}|${f.quality || 2048}`; (g[k] = g[k] || []).push(f); }
@@ -257,6 +258,8 @@ export const stackerApp = {
       crow('bias', 'Bias / flat-darks', biases, '(shortest exposure, cap on — calibrates the flats)');
       const meth = select([['kappa', 'Kappa-sigma clipping (rejects satellites, hot pixels)'], ['average', 'Average'], ['max', 'Maximum (star trails)']], opts.method, (v) => { opts.method = v; });
       c.append(h('div', { class: 'row' }, h('span', {}, 'Integration'), meth, h('span', { class: 'muted small' }, 'κ'), h('input', { class: 'inp num', type: 'number', step: 0.1, value: opts.kappa, style: { width: '56px' }, onchange: (e) => { opts.kappa = +e.target.value; } })));
+      const trailN = lights.filter((f) => chosen.has(f.id) && (f.sats || []).length).length;
+      c.append(h('label', { class: 'chk', title: 'Finds straight streaks in every sub (a Hough transform) and leaves those pixels out of the stack — works even with few frames, where kappa-sigma alone can’t reject a bright trail.' }, h('input', { type: 'checkbox', checked: opts.trails, onchange: (e) => { opts.trails = e.target.checked; } }), `🛰 Satellite-trail rejection (detect & mask streaks)${trailN ? ` — ${trailN} selected sub${trailN > 1 ? 's have' : ' has'} trails` : ''}`));
       right.append(c);
       const prog = h('div', {}); const progL = h('div', { class: 'small muted' });
       const goBtn = h('button', { class: 'btn primary big', onclick: async () => {
@@ -265,7 +268,7 @@ export const stackerApp = {
         // best frame first (reference)
         sel.sort((a, b) => scoreOf(b) - scoreOf(a));
         goBtn.disabled = true;
-        const job = { lights: sel.map((f) => f.recipe), darks: opts.darks ? darkSel.slice(0, 40).map((f) => f.recipe) : [], flats: opts.flats ? matchFlat.slice(0, 40).map((f) => f.recipe) : [], biases: opts.bias ? biases.slice(0, 40).map((f) => f.recipe) : [], method: opts.method, kappa: opts.kappa };
+        const job = { lights: sel.map((f) => f.recipe), darks: opts.darks ? darkSel.slice(0, 40).map((f) => f.recipe) : [], flats: opts.flats ? matchFlat.slice(0, 40).map((f) => f.recipe) : [], biases: opts.bias ? biases.slice(0, 40).map((f) => f.recipe) : [], method: opts.method, kappa: opts.kappa, trails: opts.trails && opts.method !== 'max' };
         const t0 = performance.now();
         try {
           const res = await stackJob(job, (msg, f) => { prog.innerHTML = ''; prog.append(bar(f)); progL.textContent = msg; });
@@ -278,7 +281,7 @@ export const stackerApp = {
           G.s.stacks.push(meta);
           while (G.s.stacks.length > 40) { const old = G.s.stacks.shift(); idbDel('stack:' + old.id); }
           save(true);
-          progL.textContent = `Stacked ${sel.length} frames in ${((performance.now() - t0) / 1000).toFixed(1)}s.`;
+          progL.textContent = `Stacked ${sel.length} frames in ${((performance.now() - t0) / 1000).toFixed(1)}s.${res.trails ? ` Masked ${res.trails} satellite trail${res.trails > 1 ? 's' : ''} in ${res.trailSubs} sub${res.trailSubs > 1 ? 's' : ''}.` : ''}`;
           emit('stacked', meta);
           toast(`Stack complete: ${meta.target} (${fmtDur(integ)})`, 'good');
           openApp('pixellab', id);
@@ -336,6 +339,7 @@ export const pixellabApp = {
     let P = defaultParams();
     let mono = false;
     let combo = null;    // channel combination for mono stacks
+    let trailInfo = 0, trailLbl = null;
     function defaultParams(planetary = false) {
       if (planetary) return { planetary: true, crop: 0, be: false, beStr: 0, neutral: false, wb: [1, 1, 1], black: 0, mid: 0.4, white: 1, auto: true, contrast: 0.1, sat: 0.35, nr: 0.05, sharp: 0, starRed: 0, hdr: 0, wave: 0.9, waveFine: 1, rgbAlign: true, title: '' };
       return { crop: 0.03, be: true, beStr: 1, neutral: true, wb: [1, 1, 1], black: 0, mid: 0.25, white: 1, auto: true, contrast: 0.15, sat: 0.4, nr: 0.3, sharp: 0.2, starRed: 0, hdr: 0, wave: 0, title: '' };
@@ -386,6 +390,7 @@ export const pixellabApp = {
       const CW = W - 2 * cx, CH = H - 2 * cy;
       const crop = (a) => { const o = new Float32Array(CW * CH); for (let y = 0; y < CH; y++) o.set(a.subarray((y + cy) * W + cx, (y + cy) * W + cx + CW), y * CW); return o; };
       work = { W: CW, H: CH, r: crop(r), g: crop(g), b: crop(b) };
+      if (P.trails) { const L = lum(work); const lines = detectTrails(L, CW, CH, { sigma: 2.5 }); trailInfo = lines.length; if (lines.length) inpaintTrails([work.r, work.g, work.b], CW, CH, lines); if (trailLbl) trailLbl.textContent = lines.length ? `Removed ${lines.length} trail${lines.length > 1 ? 's' : ''}.` : 'No trails found.'; }
       if (P.rgbAlign) rgbAlign(work);
       if (P.be) for (const k of ['r', 'g', 'b']) subtractBackground(work[k], CW, CH, P.beStr);
       if (P.neutral) neutralize(work);
@@ -436,7 +441,9 @@ export const pixellabApp = {
       const chk = (label, k, onCh) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: P[k], onchange: (e) => { P[k] = e.target.checked; onCh(); } }), label);
       if (P.planetary) panel.append(h('div', { class: 'card' }, h('h3', {}, '1 · Planetary'), chk('RGB align (undo atmospheric dispersion)', 'rgbAlign', rebuild),
         slider('Wavelets (detail)', 'wave', 0, 2.5, 0.01), slider('Finest layer', 'waveFine', 0, 2, 0.01), h('div', { class: 'small muted' }, 'Lucky stacks are soft until sharpened. Push the wavelets until detail pops — but stop before noise and dark rings at the limb appear.')));
-      else panel.append(h('div', { class: 'card' }, h('h3', {}, '1 · Crop & gradients'), slider('Crop edges', 'crop', 0, 0.2, 0.005, rebuild, (v) => `${(v * 100).toFixed(1)}%`), chk('Background extraction (remove light-pollution gradient)', 'be', rebuild), slider('Strength', 'beStr', 0, 1, 0.05, rebuild)));
+      else { trailLbl = h('span', { class: 'small muted' }, P.trails ? (trailInfo ? `Removed ${trailInfo} trail${trailInfo > 1 ? 's' : ''}.` : 'No trails found.') : '');
+        panel.append(h('div', { class: 'card' }, h('h3', {}, '1 · Crop & gradients'), slider('Crop edges', 'crop', 0, 0.2, 0.005, rebuild, (v) => `${(v * 100).toFixed(1)}%`), chk('Background extraction (remove light-pollution gradient)', 'be', rebuild), slider('Strength', 'beStr', 0, 1, 0.05, rebuild),
+          h('div', { class: 'row' }, chk('🛰 Remove satellite trails (detect streaks & paint them out)', 'trails', rebuild), trailLbl))); }
       panel.append(h('div', { class: 'card' }, h('h3', {}, '2 · Color calibration'), chk('Neutralize background', 'neutral', rebuild),
         ...['Red', 'Green', 'Blue'].map((c, i) => { const lab = h('b', {}, P.wb[i].toFixed(2)); return h('div', { class: 'sl' }, h('span', {}, c), h('input', { type: 'range', min: 0.5, max: 1.8, step: 0.01, value: P.wb[i], oninput: (e) => { P.wb[i] = +e.target.value; lab.textContent = P.wb[i].toFixed(2); render(); } }), lab); })));
       panel.append(h('div', { class: 'card' }, h('h3', {}, '3 · Stretch (histogram transformation)'),
@@ -615,7 +622,7 @@ export async function autoStack({ target, filter = null, method = 'kappa', minSc
   const matchDark = darks.filter((d) => Math.abs(d.exp - L.exp) < 0.5 && d.gain === L.gain && Math.abs(d.temp - L.temp) < 3 && (d.bin || 1) === (L.bin || 1));
   const darkSel = matchDark.length ? matchDark : darks.filter((d) => Math.abs(d.exp - L.exp) < 0.5 && d.gain === L.gain);
   const flatSel = flats.filter((f) => f.optic === L.optic && (f.filter || '') === (L.filter || '') && Math.abs(f.focal - L.focal) < 2);
-  const job = { lights: sel.map((f) => f.recipe), darks: darkSel.slice(-40).map((f) => f.recipe), flats: flatSel.slice(-40).map((f) => f.recipe), biases: biases.slice(-40).map((f) => f.recipe), method, kappa: 2.5 };
+  const job = { lights: sel.map((f) => f.recipe), darks: darkSel.slice(-40).map((f) => f.recipe), flats: flatSel.slice(-40).map((f) => f.recipe), biases: biases.slice(-40).map((f) => f.recipe), method, kappa: 2.5, trails: method !== 'max' };
   const res = await stackJob(job, onProgress);
   const id = uid(); const integ = sel.reduce((a, f) => a + f.exp, 0);
   const meta = { id, target: L.target || 'Untitled', n: sel.length, integration: integ, filter: L.filter, cam: L.cam, optic: L.optic, focal: L.focal, W: res.W, H: res.H, nc: res.nc, method, ref: res.refPointing, scale: res.scale, created: G.s.time, darks: job.darks.length, flats: job.flats.length,
@@ -658,6 +665,7 @@ export async function autoProcess({ target, preset = 'auto', title, params = {} 
   const cx = Math.round(W * P.crop), cy = Math.round(H * P.crop), CW = W - 2 * cx, CH = H - 2 * cy;
   const crop = (a) => { const o = new Float32Array(CW * CH); for (let y = 0; y < CH; y++) o.set(a.subarray((y + cy) * W + cx, (y + cy) * W + cx + CW), y * CW); return o; };
   const work = { W: CW, H: CH, r: crop(r), g: crop(g), b: crop(b) };
+  if (P.trails) { const lines = detectTrails(lum(work), CW, CH, { sigma: 2.5 }); if (lines.length) inpaintTrails([work.r, work.g, work.b], CW, CH, lines); }
   if (P.rgbAlign) rgbAlign(work);
   if (P.be) for (const k of ['r', 'g', 'b']) subtractBackground(work[k], CW, CH, P.beStr);
   if (P.neutral) neutralize(work);

@@ -40,7 +40,7 @@ export const HELP = [
   ['dark 20s x30 gain=0 · bias x30', 'Calibration frames (the cap goes on automatically).'],
   ['pack-up', 'Drive home.'],
   ['stack [method=kappa]', 'Stack every filter of the current target.'],
-  ['process preset=LRGB sat=0.7 nr=0.3 sharpen=0.2 stars=0.2 hdr=0.9 title="…"', 'Combine & process (presets: auto color mono LRGB RGB HOO SHO; hdr protects bright cores).'],
+  ['process preset=LRGB sat=0.7 nr=0.3 sharpen=0.2 stars=0.2 hdr=0.9 trails=on title="…"', 'Combine & process (presets: auto color mono LRGB RGB HOO SHO; hdr protects bright cores; trails=on paints out satellite trails).'],
   ['publish', 'Post the last processed image on StarShare.'],
   ['log "text"', 'Write to the log.'],
 ];
@@ -277,6 +277,7 @@ const CMDS = {
     if (!G.s.target) throw new Error('No target set');
     const p = {}; const map = { sat: 'sat', nr: 'nr', sharpen: 'sharp', stars: 'starRed', contrast: 'contrast', crop: 'crop', midscale: 'midScale', bg: 'beStr', hdr: 'hdr' };
     for (const [k, v] of Object.entries(c.kv)) if (map[k]) p[map[k]] = +v;
+    if (c.kv.trails) p.trails = !/^(0|no|off|false)$/i.test(c.kv.trails);
     const id = await autoProcess({ target: G.s.target.name, preset: c.kv.preset || 'auto', title: c.kv.title, params: p });
     const f = G.s.finals.find((x) => x.id === id); f.script = SR.text; SR.lastFinal = id;
     say(`  Saved “${f.title}” — self-assessed score ${f.score.total}/100`); f.score.feedback.slice(0, 3).forEach((x) => say('   · ' + x));

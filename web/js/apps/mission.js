@@ -15,9 +15,81 @@ import { uid, mulberry32, hashStr } from '../util.js';
 
 const DAY = 86400000;
 let BRIGHT = [];
+const bearing = (a, b) => { const p1 = a.lat * A.D2R, p2 = b.lat * A.D2R, dl = (b.lon - a.lon) * A.D2R; return (Math.atan2(Math.sin(dl) * Math.cos(p2), Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl)) * A.R2D + 360) % 360; };
+const compass = (az) => ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(az / 45) % 8];
 const signed = (n) => { const r = Math.round(n); return r > 0 ? '+' + money(r) : r < 0 ? '−' + money(-r) : money(0); };
 // space-telescope runs live outside the window, so switching tabs (or closing the app) doesn't lose them
-const RUNS = {};
+const RUNS = SAT.RUNS;
+// Mission Control actions: run here, or — for a co-op guest — on the host
+async function act(name, ...args) {
+  if (G.guest) { if (!S.NET.rpc) return { error: 'Not connected.' }; const r = await S.NET.rpc('space', [name, args]); return r || { ok: true }; }
+  const fn = SAT.ACT[name] || SAT.HOOKS[name]; return fn ? fn(...args) : { error: 'Unknown action' };
+}
+const GUEST_OBS = { obsPlan: {}, obsTarget: null };
+const OBS = () => (G.guest ? GUEST_OBS : G.s.space); // a co-op guest keeps its own plan & target (the host's state is mirrored over it)
+const runOf = (gid) => RUNS[gid] || (RUNS[gid] = { running: false, abort: false, log: [], thumbs: [], preview: null, ui: null });
+function sayRun(gid, m, cls = '') {
+  const R = runOf(gid); R.log.unshift([m, cls]); if (R.log.length > 150) R.log.length = 150;
+  const u = R.ui; if (u && u.logEl.isConnected) u.logEl.prepend(h('div', { class: 'small ' + cls }, m));
+  emit('spacerun', gid);
+}
+function setRunBtn(gid) { const R = runOf(gid); const b = R.ui && R.ui.runBtn; if (!b) return; b.disabled = R.ui.ro() || (R.running && R.abort); b.textContent = R.running ? (R.abort ? 'Stopping after this frame…' : '■ Stop') : '▶ Uplink plan & expose'; b.classList.toggle('danger', !!R.running); }
+export function stopRun(gid) { const R = runOf(gid); if (R.running) { R.abort = true; setRunBtn(gid); emit('spacerun', gid); } return { ok: true }; }
+// Expose a plan with a space telescope. P: {type, exp, gain, count, filter, bin, dither}; T: {name, ra, dec}
+export async function startRun(gid, P, T, who = null) {
+  const g = SAT.telescopes().find((x) => x.id === gid); if (!g) return { error: 'That telescope isn’t available.' };
+  const R = runOf(gid); if (R.running) return { error: 'It is already running a plan.' };
+  if (P.type === 'light' && !T) return { error: 'Pick a target first.' };
+  const cam = GEAR[g.camera], so = SAT.SAT_OPTIC[g.optic];
+  const fovW = cam.w * cam.pix / so.focal * 0.0573, fovH = cam.h * cam.pix / so.focal * 0.0573, scale = 206.265 * cam.pix / so.focal;
+  const say = (m, cls) => sayRun(gid, m, cls);
+  R.running = true; R.abort = false; setRunBtn(gid); emit('spacerun', gid);
+  const tz = LOC.backyard.tz; const day = Math.floor(G.s.time / DAY);
+  const sessId = `orbit-${g.id}-${day}`; let sess = G.s.sessions.find((x) => x.id === sessId);
+  if (!sess) { sess = { id: sessId, date: day, location: 'orbit', start: SAT.satTime(g), frames: 0, sat: g.name }; G.s.sessions.push(sess); }
+  let t = SAT.satTime(g) + 45000; // slew & settle
+  say(`${who ? who + ' uplinked' : 'Uplinked'}: ${P.count}× ${P.type} ${P.exp}s${P.filter ? ' · ' + filterLabel(P.filter) : ''}${T && P.type === 'light' ? ' on ' + T.name : ''}.`);
+  try {
+    for (let i = 0; i < P.count && !R.abort; i++) {
+      if (!SAT.telescopes().includes(g)) throw new Error('The spacecraft stopped responding.');
+      if (P.type === 'light') {
+        const pc = SAT.pointingCheck(g, T.ra, T.dec, t); if (pc.error) throw new Error(pc.error);
+        const vis = SAT.nextVisible(g, T.ra, T.dec, t, P.exp);
+        if (vis === null) throw new Error(`The Earth hides the target for part of every orbit — no ${P.exp}s window. Use shorter exposures.`);
+        if (vis > t + 5000) say(`Waiting ${((vis - t) / 60000).toFixed(0)} min for the target to rise over the Earth’s limb…`, 'muted');
+        t = vis;
+      }
+      const id = uid(); const rng = mulberry32(hashStr(id));
+      const bodies = P.type === 'light' ? S.bodiesNear(T.ra, T.dec, Math.hypot(fovW, fovH) / 2 + 0.05, t + P.exp * 500) : [];
+      const r = SAT.spaceRecipe(g, { id, type: P.type, exp: P.exp, gain: P.gain, bin: P.bin, filter: g.wheel ? P.filter : null, ra: T ? T.ra : 0, dec: T ? T.dec : 0, target: P.type === 'light' ? T.name : '', dither: P.dither && i ? scale * 15 : 0, quality: G.s.settings.quality, bodies }, t, rng);
+      if (P.type === 'light') { try { r.sats = SAT.streaksFor({ sat: [g, 0] }, r.t0, r.exp, r.ra, r.dec, Math.hypot(fovW, fovH) / 2 + 0.05); } catch (e) { r.sats = []; console.warn(e); } }
+      const bytes = frameBytes({ type: P.type, cam: g.camera, recipe: r, bin: P.bin });
+      if (SAT.downlinkLeft(g) < bytes) { say(`📡 Downlink budget used up for today (${fmtBytes(g.ev.mbDay * 1e6)}/day). The rest of the plan waits for tomorrow.`, 'warnline'); break; }
+      ensureSpace(bytes, 'this frame');
+      say(`Exposing ${i + 1}/${P.count}… (${r.space.saa ? 'SAA — heavy cosmic rays, ' : ''}${fmtTime(t, tz)} UTC${tz >= 0 ? '+' : ''}${tz})`, 'muted');
+      const res = await renderRecipe(r, { thumb: true, linked: G.s.settings.linked });
+      SAT.useDownlink(g, bytes);
+      const meta = {
+        id, session: sessId, type: P.type, target: r.target, label: '', exp: r.exp, gain: r.gain, offset: r.offset, bin: r.bin, filter: r.filter ? r.filter.id : null, temp: +r.sensorTemp.toFixed(1), t0: r.t0, loc: 'orbit',
+        cam: g.camera, optic: g.optic, focal: so.focal, fstop: +(so.focal / so.D).toFixed(1), quality: r.quality, meteors: 0, sats: (res.sats || []).map((x) => (x.mine ? '★ ' : '') + x.name + (x.mine ? '' : ` (${x.owner})`)), satHits: (res.sats || []).map((x) => ({ key: x.key, name: x.name, mine: !!x.mine, real: !!x.real, flare: !!x.flare })), satellite: g.name,
+        stats: { hfr: +res.stats.hfr.toFixed(2), stars: res.stats.stars, median: Math.round(res.stats.median), ecc: +res.stats.ecc.toFixed(2), sat: res.stats.saturated, trail: +res.trailPx.toFixed(1) }, recipe: r, scale: res.scale,
+      };
+      meta.bytes = frameBytes(meta); G.s.frames.push(meta); G.s.stats.frames++; if (P.type === 'light') G.s.stats.integration += r.exp; sess.frames++; g.frames = (g.frames || 0) + 1; G.s.space.stats.frames = (G.s.space.stats.frames || 0) + 1;
+      if (res.thumb) makeThumb(res.thumb).then((url) => { idbSet('thumb:' + id, url); R.thumbs.unshift(url); if (R.thumbs.length > 40) R.thumbs.length = 40; const u = R.ui; if (u && u.thumbs.isConnected) u.thumbs.prepend(h('img', { src: url, title: `${meta.target || meta.type} · ${meta.exp}s` })); });
+      if (res.preview) { R.preview = res.preview; const u = R.ui; if (u && u.prev.isConnected) { try { rgbaToCanvas(res.preview, u.prev); } catch { /* preview optional */ } } }
+      say(`✓ Frame ${i + 1}: ${res.stats.stars} stars · HFR ${res.stats.hfr.toFixed(2)} px${res.cosmics ? ` · ${res.cosmics} cosmic-ray hits` : ''}${res.sats && res.sats.length ? ` · 🛰 ${res.sats.length} satellite trail(s)` : ''}`, 'good');
+      emit('spaceframe', { meta, res }); save();
+      t += (P.exp + (cam.type === 'dslr' ? 2 : 1)) * 1000; SAT.advanceSatTime(g, t);
+      if (R.ui && R.ui.logEl.isConnected) R.ui.renderStatus();
+    }
+  } catch (e) { say('✕ ' + (e.message || e), 'warnline'); }
+  const aborted = R.abort; R.running = false; R.abort = false; setRunBtn(gid);
+  say(aborted ? 'Plan stopped.' : 'Plan complete. Frames are in Files → Low Earth orbit; stack them in DeepStack.');
+  if (R.ui && R.ui.logEl.isConnected) R.ui.renderStatus();
+  return { ok: true };
+}
+SAT.HOOKS.observe = (gid, P, T, who) => { const g = SAT.telescopes().find((x) => x.id === gid); if (!g) return { error: 'That telescope isn’t available.' }; if (runOf(gid).running) return { error: 'It is already running a plan.' }; startRun(gid, P, T, who); return { ok: true }; };
+SAT.HOOKS.stop = (gid) => stopRun(gid);
 const ICON = `<svg viewBox="0 0 40 40"><defs><linearGradient id="gmc" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b2a4e"/><stop offset="1" stop-color="#05070f"/></linearGradient></defs><rect width="40" height="40" rx="9" fill="url(#gmc)"/><circle cx="20" cy="20" r="12" fill="none" stroke="#3d6bb3" stroke-width="1.2" stroke-dasharray="2 2"/><rect x="16.5" y="16.5" width="7" height="7" rx="1" fill="#e8c46a" transform="rotate(-30 20 20)"/><rect x="5" y="17" width="9" height="6" fill="#2f6bd8" stroke="#9cc1ff" stroke-width=".6" transform="rotate(-30 20 20)"/><rect x="26" y="17" width="9" height="6" fill="#2f6bd8" stroke="#9cc1ff" stroke-width=".6" transform="rotate(-30 20 20)"/><circle cx="31" cy="9" r="1.4" fill="#fff"/></svg>`;
 
 // ---------------------------------------------------------------- world map (Blue Marble by day, Black Marble by night)
@@ -203,19 +275,19 @@ export const missionApp = {
   icon: ICON,
   badge: () => { const s = G.s && G.s.space; return s && s.missions.length ? s.missions.length : 0; },
   open(body, win, arg) {
-    const s = SAT.sp();
+    let s = SAT.sp();
     let tab = arg && arg.tab ? arg.tab : (s.groups.length || s.missions.length ? 'overview' : 'overview');
     let selGroup = null, selDesign = s.designs[0] ? s.designs[0].id : null, draft = null, plan = null, teleId = null, timer = null, tickFn = null;
     let lastTab = null, selTech = null, treeScroll = { left: 0, top: 0 };
     const side = h('div', { class: 'mc-side' }), head = h('div', { class: 'mc-head' }), main = h('div', { class: 'mc-main' });
     body.append(h('div', { class: 'mc-root' }, side, h('div', { class: 'mc-right' }, head, main)));
-    const TABS = [['overview', 'Overview', '◉'], ['rnd', 'Research', '⚗'], ['design', 'Design', '✎'], ['launch', 'Launch', '🚀'], ['fleet', 'Fleet', '🛰'], ['tracker', 'Tracker', '◎'], ['observe', 'Space telescope', '🔭'], ['log', 'Mission log', '☰']];
-    const ro = () => G.guest;
+    const TABS = [['overview', 'Overview', '◉'], ['rnd', 'Research', '⚗'], ['design', 'Design', '✎'], ['launch', 'Launch', '🚀'], ['fleet', 'Fleet', '🛰'], ['tracker', 'Tracker', '◎'], ['observe', 'Space telescope', '🔭'], ['jobs', 'Contracts', '📋'], ['log', 'Mission log', '☰']];
+    const ro = () => G.guest && !s.coop; // co-op guests can run the programme once the host opens it
     function renderSide() {
       side.innerHTML = '';
       side.append(h('div', { class: 'mc-logo', html: ICON }), h('div', { class: 'mc-brand' }, 'Mission Control'));
       for (const [id, lab, ic] of TABS) side.append(h('div', { class: 'mc-tab' + (tab === id ? ' on' : ''), onclick: () => { tab = id; render(); } }, h('span', { class: 'mc-ti' }, ic), lab,
-        id === 'launch' && s.missions.length ? h('span', { class: 'mc-badge' }, s.missions.length) : null));
+        id === 'launch' && s.missions.length ? h('span', { class: 'mc-badge' }, s.missions.length) : id === 'jobs' && (s.contracts || []).some((c) => SAT.contractProgress(c).done) ? h('span', { class: 'mc-badge' }, '✓') : null));
       const c = SAT.skyCount();
       side.append(h('div', { class: 'mc-sidefoot small muted' }, `Shared sky: ${c.total.toLocaleString()} object${c.total === 1 ? '' : 's'}`, h('br'), `${c.others.toLocaleString()} from other players`, h('br'), SAT.SKY.error === 'offline' ? '⚠ offline — cached' : SAT.SKY.fetched ? `synced ${Math.max(0, Math.round((Date.now() - SAT.SKY.fetched) / 60000))} min ago` : 'syncing…'));
     }
@@ -225,14 +297,15 @@ export const missionApp = {
       const chip = (k, v, cls = '') => h('div', { class: 'mc-chip ' + cls }, h('span', {}, k), h('b', {}, v));
       head.append(chip('Funds', isSandbox() ? '∞' : money(G.s.money)), chip('Your satellites', c.mine.toLocaleString()), chip('Net / day', signed(eco.net), Math.round(eco.net) > 0 ? 'good' : Math.round(eco.net) < 0 ? 'bad' : ''),
         chip('Researched', `${s.tech.length}/${SAT.TECH.length}`), chip('Sim date', fmtDate(G.s.time, LOC.backyard.tz)));
-      if (ro()) head.append(h('div', { class: 'mc-chip warn' }, h('span', {}, 'Co-op'), h('b', {}, 'view only')));
+      if (G.guest) head.append(h('div', { class: 'mc-chip ' + (ro() ? 'warn' : 'good') }, h('span', {}, 'Co-op'), h('b', {}, ro() ? 'view only' : 'shared programme')));
       if (isSandbox()) head.append(h('div', { class: 'mc-chip' }, h('span', {}, 'Sandbox'), h('b', {}, 'local sky only')));
     }
     function render() {
+      s = SAT.sp() || s; // a co-op guest's state can be replaced wholesale by the host
       clearInterval(timer); timer = null; tickFn = null;
       const keep = tab === lastTab ? main.scrollTop : 0; lastTab = tab;
       renderSide(); renderHead(); main.innerHTML = '';
-      ({ overview, rnd, design, launch, fleet, tracker, observe, log })[tab](main);
+      ({ overview, rnd, design, launch, fleet, tracker, observe, jobs, log })[tab](main);
       main.scrollTop = keep;
       if (tickFn) timer = setInterval(() => { try { tickFn(); } catch (e) { console.warn(e); } }, 1000);
     }
@@ -260,17 +333,46 @@ export const missionApp = {
           !s.designs.length ? h('button', { class: 'btn primary', onclick: () => { tab = 'design'; render(); } }, 'Design your first satellite →') : null),
         card('Upcoming launches', next.length ? h('div', {}, ...next.slice(0, 5).map((m) => h('div', { class: 'mc-mrow' }, h('b', {}, m.name), h('span', { class: 'muted small' }, ` ${m.plan.n}× · ${SAT.LV[m.plan.lv].name}`), h('div', { class: 'small' }, `T−${Math.max(0, (m.launchAt - G.s.time) / DAY).toFixed(1)} days · ${fmtDate(m.launchAt, home.tz)}`), meter(1 - (m.launchAt - G.s.time) / (m.launchAt - m.signed))))) : h('div', { class: 'muted small' }, 'Nothing on the manifest.'),
           h('button', { class: 'btn small', onclick: () => { tab = 'launch'; render(); } }, 'Launch manifest →')),
-        card('Business', kv('Services revenue', money(eco.revenue) + '/day'), kv('Ground stations & ops', signed(-eco.ops) + '/day'), kv('Net', signed(eco.net) + '/day', Math.round(eco.net) > 0 ? 'good' : Math.round(eco.net) < 0 ? 'bad' : ''),
+        card('Business', kv('Services revenue', money(eco.revenue) + '/day'), kv('Ground stations & ops', signed(-eco.ops) + '/day'), kv('Dark & Quiet Skies levy', signed(-eco.levy) + '/day', eco.levy > 0 ? 'warn' : ''), kv('Net', signed(eco.net) + '/day', Math.round(eco.net) > 0 ? 'good' : Math.round(eco.net) < 0 ? 'bad' : ''),
+          eco.levy > 0 ? h('div', { class: 'small muted' }, `Every satellite brighter than mag ${SAT.LEVY_FREE_MAG} overhead pays a levy for the light it adds to the night sky. Dark coatings and visors shrink it.`) : null,
+          (s.stats.contractPay || 0) ? kv('Contracts paid', money(s.stats.contractPay)) : null,
           ...eco.services.map((v) => h('div', { class: 'small muted' }, `${v.name}: ${v.sats} sats · coverage ${Math.round(v.cover * 100)}% → ${money(v.revenue)}/day${v.capped ? ' (market saturated)' : ''}`)),
           kv('Lifetime net', signed(s.stats.revenue || 0))),
-        card('The sky we share', kv('Objects in orbit (all players)', c.total.toLocaleString()), kv('Yours', `${c.mine.toLocaleString()} (${c.total ? Math.round((c.mine / c.total) * 100) : 0}%)`), kv('Other players’', c.others.toLocaleString()), kv('Debris', c.debris.toLocaleString(), c.debris ? 'warn' : ''),
+        card('The sky we share', kv('Players’ objects in orbit', (c.total - c.real).toLocaleString()), kv('Yours', `${c.mine.toLocaleString()} (${c.total - c.real ? Math.round((c.mine / (c.total - c.real)) * 100) : 0}%)`), kv('Other players’', c.others.toLocaleString()), kv('Debris', c.debris.toLocaleString(), c.debris ? 'warn' : ''), kv('Real satellites (CelesTrak)', c.real ? c.real.toLocaleString() : SAT.realLevel() === 'off' ? 'off' : SAT.REAL.loading ? 'loading…' : '—'),
           h('div', { class: 'small', style: { marginTop: '6px' } }, `At dusk tonight from your backyard: `, h('b', {}, `${vis.length} sunlit satellites`), ` above 20° (${visMine} yours, ${eye} naked-eye).`),
           h('div', { class: 'small muted' }, 'Every career satellite orbits in every player’s sky and can streak through their exposures. Dark coatings and visors make yours fainter.'),
           h('div', { class: 'row', style: { marginTop: '6px' } }, h('button', { class: 'btn small', onclick: async () => { await SAT.syncSky(true); render(); } }, '⟳ Sync with other players'), h('button', { class: 'btn small', onclick: () => { tab = 'tracker'; render(); } }, 'Open tracker'))),
-      ), card('Right now', map), card('Operators', h('table', { class: 'tbl' }, h('tr', {}, h('th', {}, 'Operator'), h('th', {}, 'Satellites'), h('th', {}, 'Debris')), ...SAT.operators().slice(0, 10).map((o) => h('tr', { class: o.mine ? 'active' : '' }, h('td', {}, o.who), h('td', {}, o.sats.toLocaleString()), h('td', {}, o.debris.toLocaleString()))))),
+      ), card('Right now', map), leaderboard(), coopCard(),
       card('Recent events', ...(s.log.length ? s.log.slice(0, 8).map((e) => h('div', { class: 'mc-ev ' + e.kind }, h('span', { class: 'muted small' }, fmtDate(e.t, home.tz) + ' '), e.msg)) : [h('div', { class: 'muted small' }, 'No events yet.')])));
       const drawMap = () => { const dots = []; const ms = G.s.time; let n = 0; for (const g of SAT.allGroups()) { for (let k = 0; k < g.n && n < 4000; k++) { if (g.gone && g.gone.includes(k)) continue; const p = SAT.subPoint(g, k, ms); if (p.gone) break; dots.push({ lat: p.lat, lon: p.lon, lit: p.lit, mine: g.mine, debris: g.kind === 'debris' }); n++; } } drawWorld(map, ms, dots, [], LOC[G.s.location] || LOC.backyard); };
       requestAnimationFrame(drawMap); tickFn = drawMap;
+    }
+
+    // ------------------------------------------------ leaderboards (all players, from StarShare)
+    let lbMode = 'sats';
+    function leaderboard() {
+      SAT.loadBoard();
+      const box = h('div', {});
+      const draw = () => {
+        box.innerHTML = '';
+        const rows = SAT.boardRows();
+        const modes = [['sats', 'Most satellites'], ['dark', 'Darkest fleets'], ['clean', 'Cleanest operators']];
+        box.append(h('div', { class: 'row wrap' }, ...modes.map(([k, l]) => h('button', { class: 'chipbtn' + (lbMode === k ? ' on' : ''), onclick: () => { lbMode = k; draw(); } }, l))));
+        let list = rows.slice(); let cols;
+        if (lbMode === 'sats') { list.sort((a, b) => b.sats - a.sats); cols = [['Satellites', (r) => r.sats.toLocaleString()], ['Debris', (r) => r.debris.toLocaleString()]]; }
+        else if (lbMode === 'dark') { list = list.filter((r) => r.sats >= 3 && r.mag != null).sort((a, b) => b.mag - a.mag); cols = [['Satellites', (r) => r.sats.toLocaleString()], ['Std. magnitude', (r) => r.mag.toFixed(1)]]; }
+        else { const sc = (r) => r.deorbited * 3 + r.removed - r.debris; list.sort((a, b) => sc(b) - sc(a)); cols = [['De-orbited', (r) => r.deorbited], ['Debris removed', (r) => r.removed], ['Debris left', (r) => r.debris]]; }
+        box.append(h('table', { class: 'tbl' }, h('tr', {}, h('th', {}, '#'), h('th', {}, 'Operator'), ...cols.map(([t]) => h('th', {}, t))),
+          ...list.slice(0, 12).map((r, i) => h('tr', { class: r.mine || r.name === 'You' ? 'active' : '' }, h('td', {}, i + 1), h('td', {}, r.name), ...cols.map(([, f]) => h('td', {}, f(r)))))));
+        if (!list.length) box.append(h('div', { class: 'small muted' }, 'Nobody qualifies yet.'));
+        box.append(h('div', { class: 'small muted' }, SAT.BOARD.rows ? 'All StarShare players, including satellites that already came down.' : SAT.BOARD.error === 'local' ? 'Showing satellites currently in the shared sky (the server leaderboard isn’t deployed yet).' : 'Offline — showing the cached shared sky.'));
+      };
+      draw(); return card('Leaderboards', box);
+    }
+    function coopCard() {
+      if (G.guest) return card('Co-op', h('div', { class: 'small' }, ro() ? 'The host runs this space programme. Ask them to open it to guests (Overview → Co-op) and you can research, design, launch and observe with the shared funds.' : '✓ The host has opened the space programme: you can research, design, launch, service and observe — spending the shared funds. Your actions appear in the mission log with your name.'));
+      return card('Co-op', h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!s.coop, onchange: (e) => { s.coop = e.target.checked; save(); emit('space'); } }), 'Let co-op guests run the space programme'),
+        h('div', { class: 'small muted' }, 'Friends in your night can research, design, book launches and servicing, take contracts and run your space telescopes from their own laptops. Everything is paid from your funds and logged with their name.'));
     }
 
     // ------------------------------------------------ research
@@ -304,7 +406,7 @@ export const missionApp = {
         detail.append(h('h3', {}, t.name), h('div', { class: 'small' }, SAT.TECH_DESC[t.id] || ''),
           ...unlocks.map((u) => h('div', { class: 'small muted' }, '▸ ', h('b', {}, u.name), u.desc ? ' — ' + u.desc : '')),
           t.req.length ? h('div', { class: 'small' }, 'Requires: ', ...t.req.map((r, i) => h('span', { class: SAT.has(r) ? 'good' : 'warnline' }, (i ? ', ' : '') + SAT.TECHS[r].name))) : null,
-          done ? h('div', { class: 'good' }, '✓ Researched') : h('button', { class: 'btn primary', disabled: !avail || ro() || (!isSandbox() && G.s.money < t.cost), onclick: () => { const r = SAT.research(t.id); if (r.error) toast(r.error, 'warn'); else { toast(`🔬 ${t.name} researched.`, 'good'); render(); } } }, `Research for ${money(t.cost)}`));
+          done ? h('div', { class: 'good' }, '✓ Researched') : h('button', { class: 'btn primary', disabled: !avail || ro() || (!isSandbox() && G.s.money < t.cost), onclick: async () => { const r = await act('research', t.id); if (r.error) toast(r.error, 'warn'); else { toast(`🔬 ${t.name} researched.`, 'good'); render(); } } }, `Research for ${money(t.cost)}`));
       }
       wrap.append(canvasEl);
       el.append(h('div', { class: 'mc-rnd' }, h('div', { class: 'mc-rndl' }, h('div', { class: 'mc-rndtop small muted' }, 'Every spacecraft part and rocket contract is a technology, paid for with money from your photos (and satellite services later). Blue ones can be researched now.'), wrap), detail));
@@ -331,7 +433,7 @@ export const missionApp = {
       for (const o of SAT.SAT_OPTICS) { const op = h('option', { value: o.id }, `${o.name} · ${o.focal} mm${SAT.has(o.tech) ? '' : ' 🔒'}${o.D > bus.maxD ? ' (too big)' : ''}`); if (!SAT.has(o.tech) || o.D > bus.maxD) op.disabled = true; if (o.id === d.optic) op.selected = true; optSel.append(op); }
       const cams = SAT.flyableCameras(); const inRig = new Set(Object.values(G.s.rig).flat());
       const camSel = h('select', { class: 'inp', onchange: (e) => { d.camera = e.target.value || null; render(); } }, h('option', { value: '' }, '— none —'));
-      for (const c of cams) { const op = h('option', { value: c.id }, `${c.name}${inRig.has(c.id) ? ' (on your rig)' : ''}`); if (inRig.has(c.id)) op.disabled = true; if (c.id === d.camera) op.selected = true; camSel.append(op); }
+      for (const c of [...cams].sort((a, b) => (b.space ? 1 : 0) - (a.space ? 1 : 0))) { const op = h('option', { value: c.id }, `${c.space ? '🛰 ' : ''}${c.name}${inRig.has(c.id) ? ' (on your rig)' : ''}`); if (inRig.has(c.id)) op.disabled = true; if (c.id === d.camera) op.selected = true; camSel.append(op); }
       if (d.camera && !cams.find((c) => c.id === d.camera)) camSel.append(h('option', { value: d.camera, selected: true }, `${GEAR[d.camera].name} (not owned)`));
       const chk = (list, o, extra = '') => h('label', { class: 'chk small' + (SAT.has(o.tech) ? '' : ' muted') }, h('input', { type: 'checkbox', checked: (d[list] || []).includes(o.id), disabled: !SAT.has(o.tech), onchange: (e) => { d[list] = (d[list] || []).filter((x) => x !== o.id); if (e.target.checked) d[list].push(o.id); render(); } }), `${o.name}${SAT.has(o.tech) ? '' : ' 🔒'}${extra}`, h('div', { class: 'muted small mc-cd' }, o.desc));
       const so = d.optic ? SAT.SAT_OPTIC[d.optic] : null, cam = d.camera ? GEAR[d.camera] : null;
@@ -341,7 +443,7 @@ export const missionApp = {
         h('div', { class: 'mc-sec' }, 'Subsystems'), sub('power', 'Power'), sub('adcs', 'Attitude control'), sub('comms', 'Communications'), sub('prop', 'Propulsion'), sub('thermal', 'Thermal'),
         h('div', { class: 'mc-sec' }, 'Telescope payload'),
         h('div', { class: 'mc-f' }, h('label', {}, 'Optics'), optSel, so ? h('div', { class: 'small muted' }, `${so.D} mm aperture · f/${(so.focal / so.D).toFixed(1)} · ${SAT.fmtKg(so.mass)}`) : null),
-        h('div', { class: 'mc-f' }, h('label', {}, 'Camera (one you own)'), camSel, h('div', { class: 'small ' + (cam ? 'warnline' : 'muted') }, cam ? `Your ${cam.name} will be bolted into the spacecraft when you sign the launch contract — you won’t own it on the ground any more.` : 'Space telescopes use one of your own cameras. Flying it means giving it up.')),
+        h('div', { class: 'mc-f' }, h('label', {}, 'Camera (one you own)'), camSel, h('div', { class: 'small ' + (cam ? 'warnline' : 'muted') }, cam ? `Your ${cam.name} will be bolted into the spacecraft when you sign the launch contract — you won’t own it on the ground any more.${cam.space ? ' Space-qualified: cold-finger cooling, radiation-tolerant, on-chip cosmic-ray rejection.' : ''}` : 'Space telescopes use one of your own cameras. Flying it means giving it up. Space-qualified cameras (🛰, Research → Flight cameras, then AstroMart) work much better up there.')),
         cam && so ? h('div', { class: 'small muted' }, `Field of view ${(cam.w * cam.pix / so.focal * 0.0573).toFixed(2)}° × ${(cam.h * cam.pix / so.focal * 0.0573).toFixed(2)}° · ${(206.265 * cam.pix / so.focal).toFixed(2)}″/px · diffraction limit ${(116 / so.D).toFixed(2)}″`) : null,
         h('label', { class: 'chk small' + (SAT.has('pl_wheel') ? '' : ' muted') }, h('input', { type: 'checkbox', checked: !!d.wheel, disabled: !SAT.has('pl_wheel'), onchange: (e) => { d.wheel = e.target.checked; render(); } }), `Onboard filter wheel — L, R, G, B, Hα, OIII, SII${SAT.has('pl_wheel') ? '' : ' 🔒'}`),
         h('div', { class: 'mc-sec' }, 'Commercial payloads'), ...SAT.COMMERCIAL.map((c) => chk('commercial', c, ` · ~${money(c.revenue(bus.k))}/day each at full coverage`)),
@@ -353,17 +455,17 @@ export const missionApp = {
         h('div', { class: 'mc-bl' }, h('span', {}, 'Power (orbit average)'), h('b', {}, `${ev.load.toFixed(ev.load < 10 ? 1 : 0)} W load / ${ev.gen.toFixed(ev.gen < 10 ? 1 : 0)} W`)), meter(fr(ev.load, ev.gen), ev.load > ev.gen ? 'bad' : ev.load > ev.gen * 0.85 ? 'warn' : ''),
         h('div', { class: 'mc-perf' },
           kv('Downlink', ev.mbDay >= 1e5 ? 'unlimited' : `${fmtBytes(ev.mbDay * 1e6)}/day`), kv('Pointing accuracy', fmtArc(ev.pointing.acc)), kv('Jitter', fmtArc(ev.pointing.jitter)), kv('Sensor temperature', `${ev.temp.toFixed(0)} °C`),
-          kv('Design life', `${(ev.lifeDays / 365).toFixed(1)} years`), kv('Brightness', `mag ${SAT.zenithMag(ev).toFixed(1)} overhead at 550 km`, SAT.zenithMag(ev) < 6 ? 'warn' : ''), kv('Revenue', ev.revenue ? `~${money(ev.revenue)}/day each` : '—'), kv('Build', `${ev.buildDays} days`),
+          kv('Design life', `${(ev.lifeDays / 365).toFixed(1)} years`), kv('Brightness', `mag ${SAT.zenithMag(ev).toFixed(1)} overhead at 550 km`, SAT.zenithMag(ev) < 6 ? 'warn' : ''), kv('Revenue', ev.revenue ? `~${money(ev.revenue)}/day each` : '—'), kv('Sky levy', ev.levy ? `${money(ev.levy)}/day each` : 'none (fainter than mag 7)', ev.levy ? 'warn' : 'good'), kv('Build', `${ev.buildDays} days`),
           h('div', { class: 'kv' }, h('span', {}, 'Unit cost'), h('b', { class: 'mc-cost' }, money(ev.cost)))),
         ...ev.errors.map((x) => h('div', { class: 'mc-err' }, '✕ ' + x)), ...ev.warnings.map((x) => h('div', { class: 'mc-warn' }, '⚠ ' + x)),
         h('details', { class: 'small' }, h('summary', {}, 'Parts list'), h('table', { class: 'tbl' }, h('tr', {}, h('th', {}, 'Part'), h('th', {}, 'Mass'), h('th', {}, 'Vol'), h('th', {}, 'Power'), h('th', {}, 'Cost')), ...ev.parts.map((p) => h('tr', {}, h('td', {}, p.name), h('td', {}, SAT.fmtKg(p.mass)), h('td', {}, SAT.fmtL(p.vol)), h('td', {}, p.load ? p.load.toFixed(1) + ' W' : '—'), h('td', {}, money(p.cost)))))));
       const existing = s.designs.find((x) => x.id === d.id);
       const actions = h('div', { class: 'row wrap' },
-        h('button', { class: 'btn primary', disabled: ro(), onclick: () => { const i = s.designs.findIndex((x) => x.id === d.id); const copy = JSON.parse(JSON.stringify(d)); if (i >= 0) s.designs[i] = copy; else s.designs.push(copy); selDesign = d.id; save(); toast(`Design “${d.name}” saved.`, 'good'); render(); } }, existing ? 'Save design' : 'Save new design'),
-        h('button', { class: 'btn', disabled: !ev.ok || ro(), onclick: () => { const i = s.designs.findIndex((x) => x.id === d.id); const copy = JSON.parse(JSON.stringify(d)); if (i >= 0) s.designs[i] = copy; else s.designs.push(copy); selDesign = d.id; save(); plan = null; tab = 'launch'; render(); } }, 'Save & go to launch →'),
+        h('button', { class: 'btn primary', disabled: ro(), onclick: async () => { const r = await act('saveDesign', JSON.parse(JSON.stringify(d))); if (r && r.error) { toast(r.error, 'warn'); return; } selDesign = d.id; toast(`Design “${d.name}” saved.`, 'good'); render(); } }, existing ? 'Save design' : 'Save new design'),
+        h('button', { class: 'btn', disabled: !ev.ok || ro(), onclick: async () => { const r = await act('saveDesign', JSON.parse(JSON.stringify(d))); if (r && r.error) { toast(r.error, 'warn'); return; } selDesign = d.id; plan = null; tab = 'launch'; render(); } }, 'Save & go to launch →'),
         h('button', { class: 'btn', onclick: () => { draft = SAT.newDesign(); render(); } }, 'New'),
         existing ? h('button', { class: 'btn', onclick: () => { draft = { ...JSON.parse(JSON.stringify(d)), id: uid(), name: d.name + ' copy' }; render(); } }, 'Duplicate') : null,
-        existing ? h('button', { class: 'btn danger', onclick: async () => { if (await confirmDlg('Delete design', `Delete “${d.name}”?`, 'Delete')) { s.designs = s.designs.filter((x) => x.id !== d.id); draft = null; selDesign = s.designs[0] ? s.designs[0].id : null; save(); render(); } } }, 'Delete') : null);
+        existing ? h('button', { class: 'btn danger', onclick: async () => { if (await confirmDlg('Delete design', `Delete “${d.name}”?`, 'Delete')) { await act('deleteDesign', d.id); draft = null; selDesign = s.designs[0] ? s.designs[0].id : null; render(); } } }, 'Delete') : null);
       const list = h('div', { class: 'mc-dlist' }, h('div', { class: 'mc-sec' }, 'Saved designs'), ...(s.designs.length ? s.designs.map((x) => { const e2 = SAT.evalDesign(x); return h('div', { class: 'mc-ditem' + (x.id === d.id ? ' on' : ''), onclick: () => { draft = JSON.parse(JSON.stringify(x)); selDesign = x.id; render(); } }, h('b', {}, x.name), h('div', { class: 'small muted' }, `${SAT.BUS[x.bus].name} · ${money(e2.cost)}${x.optic ? ' · 🔭' : ''}${(x.commercial || []).length ? ' · 💼' : ''}${e2.ok ? '' : ' · ✕'}`)); }) : [h('div', { class: 'muted small' }, 'None yet.')]));
       el.append(h('div', { class: 'mc-design' }, left, h('div', { class: 'mc-dright' }, cv, budget, actions, list)));
       requestAnimationFrame(() => drawSat(cv, d, ev));
@@ -385,7 +487,7 @@ export const missionApp = {
           const left = (m.launchAt - G.s.time) / DAY; const total = (m.launchAt - m.signed) / DAY;
           const stage = left > total * 0.45 ? 'Integration & test' : left > 1 ? 'Shipping to the launch site' : 'On the pad — fuelling';
           manifest.append(h('div', { class: 'mc-mrow' }, h('b', {}, m.name), h('span', { class: 'muted small' }, ` · ${m.plan.n}× · ${SAT.LV[m.plan.lv].name} · ${Math.round(m.plan.alt)} km`),
-            h('div', { class: 'small' }, `${stage} · T−${Math.max(0, left).toFixed(1)} days (${fmtDate(m.launchAt, LOC.backyard.tz)})${m.plan.insure ? ' · insured' : ''}`), meter(1 - left / total)));
+            h('div', { class: 'small' }, `${stage} · T−${Math.max(0, left).toFixed(1)} days (${fmtDate(m.launchAt, LOC.backyard.tz)} ${fmtTime(m.launchAt, LOC.backyard.tz)}) · ${(SAT.PAD[m.pad] || SAT.PAD.ksc).name}${m.plan.insure ? ' · insured' : ''}${m.by ? ` · booked by ${m.by}` : ''}`), meter(1 - left / total)));
         }
         const next = [...s.missions].sort((a, b) => a.launchAt - b.launchAt)[0];
         if (next && !ro()) {
@@ -440,17 +542,25 @@ export const missionApp = {
         life > 365 * 100 && !(d.mitig || []).includes('mt_sail') && ev.prop.deorbit < 2 ? h('div', { class: 'small warnline' }, 'At this altitude it will stay up for centuries — space junk unless it can de-orbit itself.') : null,
         isSandbox() ? h('div', { class: 'small muted' }, 'Sandbox: satellites stay in your own sky.') : h('div', { class: 'small muted' }, 'Career: this launch is registered with every other player — it will cross their skies and photos.'));
       const qrow = (k, v, b) => h('div', { class: 'kv' + (b ? ' mc-total' : '') }, h('span', {}, k), h('b', {}, v));
+      const pad = SAT.padFor(lv.id, inc); const home = G.s.night ? S.locNow() : LOC[G.s.location] || LOC.backyard;
+      const padKm = A.sep(pad.lon, pad.lat, home.lon, home.lat) * A.D2R * SAT.RE;
+      const launchAt = plan.night ? SAT.nightWindow(pad, G.s.time + q.days * DAY) : G.s.time + q.days * DAY;
+      const padBox = h('div', { class: 'small' }, `Launch site: `, h('b', {}, pad.name), ` · ${Math.round(padKm).toLocaleString()} km from ${home.name.split(' (')[0]}`,
+        h('label', { class: 'chk small' }, h('input', { type: 'checkbox', checked: !!plan.night, onchange: (e) => { plan.night = e.target.checked; re(); } }), 'Night launch (the rocket waits for darkness at the pad — spectacular to watch)'),
+        (() => { const lvw = SAT.launchView({ pad: pad.id, plan: { inc: plan.inc, alt: plan.alt }, launchAt }, home);
+          if (lvw.maxAlt > 2) return h('div', { class: 'small ' + (lvw.dark ? 'good' : 'muted') }, `Watchable from ${home.name.split(' (')[0]}: it climbs to ${Math.round(lvw.maxAlt)}° in the ${compass(lvw.az)} about ${Math.round(lvw.tau / 60)} min after liftoff (${fmtTime(launchAt, home.tz)} local)${lvw.dark ? '.' : ' — but it will be daylight or twilight there.'}`);
+          return h('div', { class: 'small muted' }, padKm < 3000 ? 'It stays below your horizon from here — travel closer to the pad or downrange to watch it climb.' : 'Too far to watch from here — travel near the pad (Atlas) to see it climb.'); })());
       const quoteBox = card('Quote',
         qrow(`Build ${plan.n} × ${d.name}`, money(q.build)), plan.n > 1 ? h('div', { class: 'small muted' }, `${money(ev.cost)} → ${money(q.unit)} each (learning curve)`) : null,
         qrow(lv.perKg ? `Rideshare (${SAT.fmtKg(ev.mass)} each)` : `${q.launches} × ${lv.name}${q.launches > 1 ? ` (${q.perLaunch} per rocket)` : ''}`, money(q.launch)),
         plan.rush ? qrow('Expedite build', money(q.rush)) : null, plan.insure ? qrow('Launch insurance (9%)', money(q.insurance)) : null,
-        qrow('Total', money(q.total), true), qrow('Launch date', `${fmtDate(G.s.time + q.days * DAY, LOC.backyard.tz)} (in ${q.days} days)`),
+        qrow('Total', money(q.total), true), qrow('Launch', `${fmtDate(launchAt, LOC.backyard.tz)} ${fmtTime(launchAt, LOC.backyard.tz)} (in ${((launchAt - G.s.time) / DAY).toFixed(1)} days)`), padBox,
         h('label', { class: 'chk small' }, h('input', { type: 'checkbox', checked: plan.insure, onchange: (e) => { plan.insure = e.target.checked; re(); } }), 'Insure (refunds build & launch if the rocket fails)'),
         h('label', { class: 'chk small' }, h('input', { type: 'checkbox', checked: plan.rush, onchange: (e) => { plan.rush = e.target.checked; re(); } }), 'Expedite (+50% build cost, half the build time)'),
         d.camera ? h('div', { class: 'small warnline' }, `Signing gives up your ${GEAR[d.camera].name}: it flies with the satellite.`) : null,
         h('button', { class: 'btn primary big', disabled: ro() || (!isSandbox() && G.s.money < q.total), onclick: async () => {
           if (!(await confirmDlg('Sign launch contract', `${plan.n}× ${d.name} on ${q.launches > 1 ? q.launches + ' × ' : ''}${lv.name} for ${money(q.total)}. Launch in ${q.days} days.${d.camera ? ` Your ${GEAR[d.camera].name} goes with it.` : ''}`, 'Sign'))) return;
-          const r = SAT.signContract(d, { ...plan, name: d.name }); if (r.error) toast(r.error, 'warn'); else { toast(`✍️ Contract signed — launch in ${q.days} days.`, 'good'); render(); }
+          const r = await act('sign', d, { ...plan, name: d.name }); if (r.error) toast(r.error, 'warn'); else { toast(`✍️ Contract signed — launch in ${q.days} days.`, 'good'); render(); }
         } }, `Sign contract — ${money(q.total)}`));
       el.append(h('div', { class: 'mc-launch' },
         h('div', {}, card('Payload', h('div', { class: 'mc-f' }, h('label', {}, 'Design'), select(designs.map((x) => [x.id, `${x.name} — ${money(evs.get(x.id).cost)}`]), plan.design, (v) => { plan.design = v; selDesign = v; re(); })),
@@ -465,7 +575,7 @@ export const missionApp = {
     // ------------------------------------------------ fleet
     function fleet(el) {
       const groups = s.groups.filter((g) => !g.reentered || G.s.time - g.reentered < 30 * DAY);
-      if (!groups.length) { el.append(card('Fleet', h('div', { class: 'muted' }, 'Nothing in orbit yet. Design a satellite and book a launch.'))); return; }
+      if (!groups.length) { el.append(card('Fleet', h('div', { class: 'muted' }, 'Nothing in orbit yet. Design a satellite and book a launch.')), debrisCard()); return; }
       if (!selGroup || !groups.find((g) => g.id === selGroup)) selGroup = groups[0].id;
       const tbl = h('table', { class: 'tbl mc-fleet' }, h('tr', {}, ...['Name', 'Type', 'In orbit', 'Altitude', 'Status', 'Launched', 'Brightness'].map((x) => h('th', {}, x))));
       for (const g of groups) {
@@ -481,20 +591,59 @@ export const missionApp = {
       det.append(h('div', { class: 'mc-2col' },
         h('div', {}, kv('Orbit', g.alt > 30000 ? 'Geostationary' : `${Math.round(SAT.groupAlt(g))} km × ${g.inc.toFixed(1)}°`), kv('Period', `${SAT.periodMin(SAT.groupAlt(g)).toFixed(1)} min`), kv('Planes', g.planes), kv('Phase', g.reentered ? 'Re-entered' : SAT.groupPhase(g)),
           kv('Age', `${Math.max(0, (G.s.time - g.launchSim) / DAY).toFixed(0)} days`), g.kind !== 'debris' ? kv('Design life', `${(g.life / 365).toFixed(1)} years`) : null,
-          kv('Satellites', `${g.n - g.gone.length} in orbit · ${g.failed.filter((k) => !g.gone.includes(k)).length} dead · ${g.gone.length} gone`), g.gid ? kv('Registry', 'shared with all players') : kv('Registry', g.localOnly ? 'local (sandbox)' : 'pending upload…', 'warn')),
+          kv('Satellites', `${g.n - g.gone.length} in orbit · ${g.failed.filter((k) => !g.gone.includes(k)).length} dead · ${g.gone.length} gone`), g.gid ? kv('Registry', 'shared with all players') : kv('Registry', g.localOnly ? 'local (sandbox)' : 'pending upload…', 'warn'),
+          g.kind !== 'debris' ? kv('Sky levy', SAT.levyPerSat(g.magBase) ? `${money(SAT.levyPerSat(g.magBase) * (g.n - g.gone.length))}/day` : 'none', SAT.levyPerSat(g.magBase) ? 'warn' : 'good') : null,
+          g.camera ? kv('Camera', `${GEAR[g.camera].name}${g.camDead ? ' — ✕ dead (radiation latch-up)' : GEAR[g.camera].space ? ' · space-qualified' : ''}`, g.camDead ? 'bad' : '') : null,
+          ...(s.ops || []).filter((o) => o.gid === g.id).map((o) => kv(o.kind === 'service' ? 'Servicing mission' : 'Chaser', `arrives ${fmtDate(o.at, LOC.backyard.tz)} · ${(o.items || []).join(', ')}`, 'good'))),
         h('div', {}, g.kind !== 'debris' ? h('div', { class: 'small muted' }, `${SAT.BUS[g.design.bus].name} · ${SAT.SUBSYS.adcs.find((o) => o.id === g.design.adcs).name} · ${SAT.SUBSYS.comms.find((o) => o.id === g.design.comms).name} · ${pr.name}${g.optic ? ' · ' + SAT.SAT_OPTIC[g.optic].name : ''}${g.camera ? ' · ' + GEAR[g.camera].name : ''}`) : h('div', { class: 'small muted' }, 'Fragments from a collision. They will rain down as drag pulls them in.'),
           h('div', { class: 'row wrap', style: { marginTop: '8px' } },
             h('button', { class: 'btn small', onclick: () => { tab = 'tracker'; render(); } }, '◎ Track'),
-            g.camera && g.optic ? h('button', { class: 'btn small primary', onclick: () => { teleId = g.id; tab = 'observe'; render(); } }, '🔭 Observe') : null,
-            g.kind !== 'debris' && !g.reentered ? h('button', { class: 'btn small', disabled: ro(), onclick: async () => { const nm = await promptDlg('Rename', 'New name', g.name); if (nm) { g.name = nm.slice(0, 32); save(); render(); } } }, 'Rename') : null,
-            g.kind !== 'debris' && !g.reentered && !g.deorbit ? h('button', { class: 'btn small danger', disabled: ro(), onclick: async () => { if (!(await confirmDlg('De-orbit', `Fire the thrusters and bring ${g.name}${g.n > 1 ? ` (all ${g.n - g.gone.length})` : ''} down to burn up? This can’t be undone.`, 'De-orbit'))) return; const r = SAT.deorbit(g); if (r.error) toast(r.error, 'warn'); else { toast(`↘ De-orbiting. Re-entry in ~${r.days} days.`); render(); } } }, '↘ De-orbit') : null))), chart);
-      el.append(card('Your satellites', tbl), det);
+            g.camera && g.optic && !g.camDead ? h('button', { class: 'btn small primary', onclick: () => { teleId = g.id; tab = 'observe'; render(); } }, '🔭 Observe') : null,
+            g.kind !== 'debris' && !g.reentered && g.n === 1 ? h('button', { class: 'btn small', disabled: ro(), title: 'Repair, swap the camera, add a filter wheel or re-boost', onclick: () => serviceDlg(g) }, '🛠 Service…') : null,
+            g.kind !== 'debris' && !g.reentered ? h('button', { class: 'btn small', disabled: ro(), onclick: async () => { const nm = await promptDlg('Rename', 'New name', g.name); if (nm) { await act('rename', g.id, nm); render(); } } }, 'Rename') : null,
+            g.kind !== 'debris' && !g.reentered && !g.deorbit ? h('button', { class: 'btn small danger', disabled: ro(), onclick: async () => { if (!(await confirmDlg('De-orbit', `Fire the thrusters and bring ${g.name}${g.n > 1 ? ` (all ${g.n - g.gone.length})` : ''} down to burn up? This can’t be undone.`, 'De-orbit'))) return; const r = await act('deorbit', g.id); if (r.error) toast(r.error, 'warn'); else { toast(`↘ De-orbiting. Re-entry in ~${r.days} days.`); render(); } } }, '↘ De-orbit') : null))), chart);
+      el.append(card('Your satellites', tbl), det, debrisCard());
       requestAnimationFrame(() => {
         const past = [], fut = []; const t0 = g.launchSim, now = G.s.time; const span = Math.max(30, Math.min(3650, (now - t0) / DAY + 365));
         for (let i = 0; i <= 120; i++) { const t = t0 + (span * DAY * i) / 120; const a = SAT.groupAlt(g, t); (t <= now ? past : fut).push([(t - t0) / DAY, Math.max(0, a)]); if (a <= 0) break; }
         if (past.length && fut.length) fut.unshift(past[past.length - 1]);
         lineChart(chart, [{ data: past, color: '#5aa9ff', label: 'Altitude (km)' }, { data: fut, color: '#ffb547', label: 'Projected' }], { legend: true, ymin: 0, vlines: [{ x: (now - t0) / DAY, color: '#ff5050', label: 'now' }] });
       });
+    }
+
+    async function serviceDlg(g) {
+      const info = SAT.serviceInfo(g);
+      if (info.error) { toast(info.error, 'warn'); if (info.tech) { selTech = info.tech; tab = 'rnd'; render(); } return; }
+      const o = { repair: g.failed.includes(0), camera: null, wheel: false, reboost: false };
+      const quoteEl = h('div', { class: 'mc-total kv' }); const cams = SAT.flyableCameras();
+      const upd = () => { const q = SAT.serviceQuote(g, o); quoteEl.innerHTML = ''; quoteEl.append(h('span', {}, q.items.length ? q.items.join(' · ') : 'Pick at least one task'), h('b', {}, money(q.cost))); };
+      const ck = (k, label, dis) => h('div', {}, h('label', { class: 'chk' + (dis ? ' muted' : '') }, h('input', { type: 'checkbox', checked: o[k], disabled: !!dis, onchange: (e) => { o[k] = e.target.checked; upd(); } }), label));
+      const camSel = h('select', { class: 'inp', onchange: (e) => { o.camera = e.target.value || null; upd(); } }, h('option', { value: '' }, '— keep the current camera —'),
+        ...cams.filter((c) => !Object.values(G.s.rig).flat().includes(c.id)).sort((a, b) => (b.space ? 1 : 0) - (a.space ? 1 : 0)).map((c) => h('option', { value: c.id }, `${c.space ? '🛰 ' : ''}${c.name}`)));
+      const altNow = SAT.groupAlt(g);
+      const box = h('div', {}, h('div', { class: 'small muted' }, `${info.crew ? 'A crewed mission' : 'A robotic servicer'} to ${g.name} at ${Math.round(altNow)} km · ${info.days} days to rendezvous · small risk of a failed docking.`),
+        ck('repair', 'Repair the spacecraft (revive a dead bus)', !g.failed.includes(0)),
+        g.optic ? h('div', { class: 'mc-f' }, h('label', {}, `Camera${g.camDead ? ' (the current one is dead)' : ''}`), camSel, h('div', { class: 'small muted' }, 'The new camera is one you own and flies up with the servicer. A working old camera comes home to your inventory; the swap also resets radiation damage.')) : null,
+        g.optic ? ck('wheel', `Add an onboard filter wheel${!SAT.has('pl_wheel') ? ' 🔒' : ''}`, g.wheel || !SAT.has('pl_wheel') || SAT.BUS[g.design.bus].tier < 2) : null,
+        ck('reboost', `Re-boost to ${Math.round(g.alt)} km${altNow > g.alt - 3 ? ' (not needed yet)' : ` (now ${Math.round(altNow)} km)`}`, altNow > g.alt - 3),
+        quoteEl);
+      upd();
+      const ok = await dialog({ title: `Service ${g.name}`, body: box, buttons: [{ label: 'Cancel', value: false }, { label: 'Book mission', value: true }], width: 520 });
+      if (!ok) return;
+      const r = await act('service', g.id, { ...o }); if (r.error) toast(r.error, 'warn'); else { toast(`🧑‍🚀 Servicing mission booked — arrives in ${r.days} days.`, 'good'); render(); }
+    }
+    function debrisCard() {
+      const list = SAT.debrisTargets().sort((a, b) => b.n - a.n).slice(0, 12);
+      const can = SAT.has('sv_adr');
+      return card('Debris removal', h('div', { class: 'small muted' }, `Chaser spacecraft can capture fragments — yours or anyone’s — and drag them down to burn up. Cleaning other players’ debris earns a 30% Clean Space Fund grant.${s.stats.removed ? ` You have removed ${s.stats.removed} fragments so far.` : ''}`),
+        !can ? h('button', { class: 'btn small', onclick: () => { selTech = 'sv_adr'; tab = 'rnd'; render(); } }, `🔒 Research ${SAT.TECHS.sv_adr.name}`) : null,
+        list.length ? h('table', { class: 'tbl' }, h('tr', {}, ...['Debris cloud', 'Owner', 'Pieces', 'Altitude', ''].map((x) => h('th', {}, x))),
+          ...list.map((t) => { const q = SAT.cleanupQuote(t.g, Math.min(t.n, 10)); return h('tr', {}, h('td', {}, t.g.name), h('td', {}, t.owner), h('td', {}, t.n), h('td', {}, `${Math.round(t.alt)} km`),
+            h('td', {}, h('button', { class: 'btn tiny', disabled: !can || ro() || (s.ops || []).some((o) => o.gid === t.g.id), onclick: async () => {
+              const n = Math.min(t.n, 10); const q2 = SAT.cleanupQuote(t.g, n);
+              if (!(await confirmDlg('Debris removal', `Send a chaser to capture ${n} fragment${n > 1 ? 's' : ''} of ${t.g.name} (${t.owner}) for ${money(q2.total)}${q2.grant ? ` (minus a ${money(q2.grant)} grant)` : ''}? Arrives in ${q2.days} days.`, 'Launch chaser'))) return;
+              const r = await act('cleanup', t.g.id, n); if (r.error) toast(r.error, 'warn'); else { toast(`🧹 Chaser booked — ${r.days} days.`, 'good'); render(); }
+            } }, `Remove ${Math.min(t.n, 10)} · ${money(q.total)}`))); })) : h('div', { class: 'small muted' }, 'No debris in the shared sky right now. Keep it that way!'));
     }
 
     // ------------------------------------------------ tracker
@@ -504,12 +653,19 @@ export const missionApp = {
       const sky = h('canvas', { class: 'mc-sky' }), map = h('canvas', { class: 'mc-map small' });
       const sel = h('select', { class: 'inp' }); const passBox = h('div', {}); const info = h('div', { class: 'small muted' });
       const mineG = s.groups.filter((g) => !g.reentered);
-      sel.append(h('option', { value: '' }, '— all satellites —'), ...mineG.map((g) => h('option', { value: g.id, selected: g.id === selGroup }, g.name)));
+      const marks = SAT.REAL.groups.filter((g) => g.landmark);
+      const trackable = [...mineG, ...marks];
+      sel.append(h('option', { value: '' }, '— all your satellites —'), ...mineG.map((g) => h('option', { value: g.id, selected: g.id === selGroup }, g.name)),
+        marks.length ? h('optgroup', { label: 'Real satellites' }, ...marks.map((g) => h('option', { value: g.id, selected: g.id === selGroup }, g.name))) : null);
       sel.onchange = () => { selGroup = sel.value || null; drawAll(); renderPasses(); };
       const slider = h('input', { type: 'range', min: -6, max: 18, step: 0.25, value: 0, oninput: (e) => { offH = +e.target.value; drawAll(); } });
+      const realSel = select(SAT.REAL_LEVELS, SAT.realLevel(), (v) => { SAT.setRealLevel(v); toast(v === 'full' ? 'Loading ~12,000 real satellites from CelesTrak…' : v === 'off' ? 'Real satellites hidden.' : 'Loading real satellites…'); });
+      const huntBox = h('div', {}), flareBox = h('div', {});
       el.append(h('div', { class: 'mc-track' },
-        h('div', {}, card(`Sky over ${site.name.split(' (')[0]}`, sky, h('div', { class: 'row' }, h('span', { class: 'small' }, 'Time'), slider, info))),
-        h('div', {}, card('Ground track', map, h('div', { class: 'row' }, h('span', { class: 'small' }, 'Satellite'), sel)), card('Passes (next 24 h, above 10°)', passBox))));
+        h('div', {}, card(`Sky over ${site.name.split(' (')[0]}`, sky, h('div', { class: 'row' }, h('span', { class: 'small' }, 'Time'), slider, info)),
+          card('Real satellites', h('div', { class: 'row' }, realSel), h('div', { class: 'small muted' }, `Orbits from CelesTrak, updated every few hours${SAT.REAL.error ? ' (offline — using the last copy)' : ''}. They cross your sky and your photos like everyone else’s — “Everything” makes dusk exposures realistically busy.`)),
+          card('Satellite hunt', huntBox)),
+        h('div', {}, card('Ground track', map, h('div', { class: 'row' }, h('span', { class: 'small' }, 'Satellite'), sel)), card('Passes (next 24 h, above 10°)', passBox), card('Flares tonight', flareBox))));
       function drawAll() {
         const ms = G.s.time + offH * 3600000; info.textContent = `${fmtDate(ms, site.tz)} ${fmtTime(ms, site.tz)} local · ${offH ? (offH > 0 ? '+' : '') + offH + ' h' : 'now'}`;
         const vis = SAT.visibleFrom(site.lat, site.lon, ms, 20000);
@@ -530,7 +686,7 @@ export const missionApp = {
         let nMine = 0;
         for (const v of vis) {
           const aa = A.radec2altaz(v.ra, v.dec, L, site.lat); const p = P(aa.alt, aa.az); const sz = Math.max(1, Math.min(4.5, (11 - v.mag) * 0.45));
-          const hl = v.mine && (!selGroup || v.g.id === selGroup);
+          const hl = (v.mine && !selGroup) || v.g.id === selGroup;
           g.fillStyle = hl ? '#ffc65a' : v.debris ? 'rgba(255,130,100,.7)' : v.mag < 6 ? '#fff' : 'rgba(190,210,255,.55)';
           g.beginPath(); g.arc(p[0], p[1], sz, 0, 7); g.fill();
           if (hl) { nMine++; if (nMine < 25) { g.fillStyle = '#ffd98a'; g.fillText(v.g.n > 1 ? `${v.name} #${v.k + 1}` : v.name, p[0] + 6, p[1] - 4); } }
@@ -538,33 +694,59 @@ export const missionApp = {
         g.fillStyle = '#cfe0f5'; g.fillText(`${vis.length} sunlit satellites above the horizon · ${nMine} yours`, 10, H - 8);
         if (sunA.alt > -6) { g.fillStyle = '#ffd34d'; g.fillText('Daylight / twilight — satellites are hard to see', 10, 16); }
         // ground track
-        const gsel = mineG.find((x) => x.id === selGroup) || mineG[0]; const track = []; const dots = [];
+        const gsel = trackable.find((x) => x.id === selGroup) || mineG[0]; const track = []; const dots = [];
         if (gsel) { const P0 = SAT.periodMin(SAT.groupAlt(gsel, ms)) * 60000; for (let t = ms - P0 * 0.25; t <= ms + P0 * 2; t += P0 / 90) { const sp = SAT.subPoint(gsel, 0, t); if (sp.gone) break; track.push(sp); } }
         for (const g2 of mineG) for (let k = 0; k < Math.min(g2.n, 400); k++) { if (g2.gone.includes(k)) continue; const sp = SAT.subPoint(g2, k, ms); if (sp.gone) break; dots.push({ lat: sp.lat, lon: sp.lon, lit: sp.lit, mine: true }); }
         drawWorld(map, ms, dots, track, site);
       }
       function renderPasses() {
         passBox.innerHTML = '';
-        const gsel = mineG.find((x) => x.id === selGroup) || mineG.find((x) => x.kind !== 'debris');
-        if (!gsel) { passBox.append(h('div', { class: 'muted small' }, 'Launch something to predict its passes.')); return; }
+        const gsel = trackable.find((x) => x.id === selGroup) || mineG.find((x) => x.kind !== 'debris') || marks[0];
+        if (!gsel) { passBox.append(h('div', { class: 'muted small' }, 'Launch something (or turn on real satellites) to predict passes.')); return; }
         const ps = SAT.passes(gsel, 0, site.lat, site.lon, G.s.time, G.s.time + DAY, 30000);
         if (!ps.length) { passBox.append(h('div', { class: 'muted small' }, gsel.alt > 30000 ? 'Geostationary: it never rises or sets — it hangs in the same spot all night.' : 'No passes above 10° in the next 24 hours from here.')); return; }
         passBox.append(h('table', { class: 'tbl' }, h('tr', {}, ...['Rise', 'Highest', 'Set', 'Max alt', 'Brightest'].map((x) => h('th', {}, x))),
           ...ps.map((p) => h('tr', {}, h('td', {}, fmtTime(p.rise, site.tz)), h('td', {}, fmtTime(p.top, site.tz)), h('td', {}, fmtTime(p.set, site.tz)), h('td', {}, `${p.maxEl.toFixed(0)}°`), h('td', {}, p.minMag > 30 ? 'in shadow' : `mag ${p.minMag.toFixed(1)}`)))));
         passBox.append(h('div', { class: 'small muted' }, `${gsel.name}${gsel.n > 1 ? ' #1' : ''} from ${site.name.split(' (')[0]}. Passes “in shadow” happen but the satellite isn’t lit by the Sun.`));
       }
-      requestAnimationFrame(() => { drawAll(); renderPasses(); }); tickFn = drawAll;
+      function renderHunt() {
+        huntBox.innerHTML = ''; const H = s.hunt;
+        const fresh = H && H.site === site.id && H.day === Math.floor(SAT.nightSpan(site).t0 / DAY);
+        if (!fresh) { huntBox.append(h('div', { class: 'small muted' }, 'Each night the tracker posts a bounty: catch a named satellite crossing one of your light frames during its pass.'), h('button', { class: 'btn small primary', disabled: G.guest, onclick: () => { SAT.newHunt(site); renderHunt(); } }, '🎯 Find tonight’s target')); return; }
+        if (H.none) { huntBox.append(h('div', { class: 'small muted' }, 'No good passes over this site tonight. Try another night or site.')); return; }
+        const aa = (t) => { const g = SAT.allGroups().find((x) => x.id === H.key); if (!g) return null; const v = SAT.visibleFrom(site.lat, site.lon, t, 20000).find((x) => x.g === g && x.k === H.k); return v ? A.radec2altaz(v.ra, v.dec, A.lst(t, site.lon), site.lat) : null; };
+        const top = aa(H.top);
+        huntBox.append(...[h('div', {}, h('b', {}, `🎯 ${H.name}`), h('span', { class: 'muted small' }, ` (${H.real ? 'real satellite' : H.owner === 'you' ? 'yours' : H.owner})`)),
+          h('div', { class: 'small' }, `Rises ${fmtTime(H.rise, site.tz)} · highest ${Math.round(H.maxEl)}° at ${fmtTime(H.top, site.tz)}${top ? ` in the ${compass(top.az)}` : ''} · sets ${fmtTime(H.set, site.tz)} · mag ${H.mag.toFixed(1)}`),
+          H.done ? h('div', { class: 'good' }, `✓ Caught! +${money(H.reward)}`) : h('div', { class: 'small' }, `Bounty `, h('b', {}, money(H.reward)), ' — point a wide lens where it will pass and expose through the pass.'),
+          !H.done && top ? h('button', { class: 'btn small', disabled: !S.canGoto || !S.canGoto(), title: 'Slew a GoTo mount to where it culminates', onclick: async () => { const rd = A.altaz2radec(top.alt, top.az, A.lst(H.top, site.lon), site.lat); const r = await S.gotoRaDec(rd.ra, rd.dec, H.name + ' pass'); if (r && r.error) toast(r.error, 'warn'); } }, 'Slew to the culmination point') : null,
+          !H.done ? h('button', { class: 'btn small', disabled: G.guest, onclick: () => { SAT.rerollHunt(site); renderHunt(); } }, 'Another target') : null].filter(Boolean));
+      }
+      async function renderFlares(go) {
+        flareBox.innerHTML = '';
+        if (!go) { flareBox.append(h('div', { class: 'small muted' }, 'Solar panels glint like mirrors: a satellite can flash several magnitudes brighter for a second or two. Predict tonight’s brightest flares and try to catch one in a frame.'), h('button', { class: 'btn small', onclick: () => renderFlares(true) }, '✨ Predict tonight’s flares')); return; }
+        flareBox.append(h('div', { class: 'small muted' }, 'Computing…'));
+        const t0 = Math.max(G.s.time, SAT.nightSpan(site).t0 - 3600000);
+        const list = (await SAT.predictFlares(site.lat, site.lon, t0, t0 + 10 * 3600000, { limit: 3.5 })).filter((f) => A.sunAltAz(f.t, site.lat, site.lon).alt < -6);
+        flareBox.innerHTML = '';
+        if (!list.length) { flareBox.append(h('div', { class: 'small muted' }, 'No bright flares predicted over this site tonight.')); return; }
+        flareBox.append(h('table', { class: 'tbl' }, h('tr', {}, ...['Time', 'Satellite', 'Peak', 'Where'].map((x) => h('th', {}, x))),
+          ...list.slice(0, 12).map((f) => h('tr', { class: f.mine ? 'active' : '' }, h('td', {}, fmtTime(f.t, site.tz)), h('td', {}, `${f.name}${f.mine ? '' : ` (${f.owner})`}`), h('td', {}, `mag ${f.mag.toFixed(1)}`), h('td', {}, `${Math.round(f.alt)}° ${compass(f.az)}`)))));
+        flareBox.append(h('div', { class: 'small muted' }, 'Flares last a second or two: frame the spot and be exposing at that moment.'));
+      }
+      requestAnimationFrame(() => { drawAll(); renderPasses(); renderHunt(); renderFlares(false); }); tickFn = drawAll;
     }
 
     // ------------------------------------------------ space telescope
     function observe(el) {
       const teles = SAT.telescopes();
-      if (!teles.length) { el.append(card('Space telescope', h('div', {}, 'You don’t have a working space telescope yet.'), h('div', { class: 'small muted' }, 'Design a satellite with optics and one of your cameras (Research → Optics), give it good attitude control (a star tracker at least) and an S-band or better radio, then launch it. Up there: no clouds, no seeing, no light pollution, no Moon glow — just cosmic rays.'), h('button', { class: 'btn primary', onclick: () => { tab = 'design'; render(); } }, 'Open the designer →'))); return; }
+      const deadCams = SAT.telescopes(true).filter((g) => g.camDead || g.failed.includes(0));
+      if (!teles.length) { el.append(card('Space telescope', h('div', {}, deadCams.length ? `Your space telescope${deadCams.length > 1 ? 's are' : ' is'} out of action (${deadCams.map((g) => g.name).join(', ')}). Book a servicing mission in Fleet to repair it or swap the camera.` : 'You don’t have a working space telescope yet.'), h('div', { class: 'small muted' }, 'Design a satellite with optics and one of your cameras (Research → Optics), give it good attitude control (a star tracker at least) and an S-band or better radio, then launch it. Up there: no clouds, no seeing, no light pollution, no Moon glow — just cosmic rays.'), h('button', { class: 'btn primary', onclick: () => { tab = 'design'; render(); } }, 'Open the designer →'))); return; }
       const g = teles.find((x) => x.id === teleId) || teles[0]; teleId = g.id;
       const cam = GEAR[g.camera], so = SAT.SAT_OPTIC[g.optic];
-      const op = (G.s.space.obsPlan = G.s.space.obsPlan || {});
-      const P = (op[g.id] = op[g.id] || { type: 'light', exp: 120, gain: cam.type === 'dslr' ? 800 : Math.min(cam.gainMax || 100, 100), count: 10, filter: g.wheel ? 'f_L' : null, bin: 1, dither: true });
-      const tgt = G.s.space.obsTarget || (G.s.target ? { name: G.s.target.name || G.s.target.id, ra: G.s.target.ra, dec: G.s.target.dec } : null);
+      const op = (OBS().obsPlan = OBS().obsPlan || {});
+      const P = (op[g.id] = op[g.id] || { type: 'light', exp: 120, gain: cam.type === 'dslr' ? 800 : Math.min(cam.gainMax ?? 100, 100), count: 10, filter: g.wheel ? 'f_L' : null, bin: 1, dither: true });
+      const tgt = OBS().obsTarget || (G.s.target ? { name: G.s.target.name || G.s.target.id, ra: G.s.target.ra, dec: G.s.target.dec } : null);
       const status = h('div', {}); const logEl = h('div', { class: 'mc-olog' }); const thumbs = h('div', { class: 'mc-thumbs' }); const prev = h('canvas', { class: 'mc-prev' });
       const fovW = cam.w * cam.pix / so.focal * 0.0573, fovH = cam.h * cam.pix / so.focal * 0.0573, scale = 206.265 * cam.pix / so.focal;
       const renderStatus = () => {
@@ -572,7 +754,7 @@ export const missionApp = {
         const left = SAT.downlinkLeft(g); const used = g.ev.mbDay * 1e6 - left;
         status.append(kv('Spacecraft', `${g.name} · ${Math.round(sp.alt)} km`), kv('Over', `${Math.abs(sp.lat).toFixed(1)}°${sp.lat >= 0 ? 'N' : 'S'} ${Math.abs(sp.lon).toFixed(1)}°${sp.lon >= 0 ? 'E' : 'W'} · ${sp.lit ? 'sunlit' : 'in Earth’s shadow'}${sp.alt < 1500 && sp.lat > -50 && sp.lat < 0 && sp.lon > -90 && sp.lon < 40 ? ' · ⚠ South Atlantic Anomaly' : ''}`),
           kv('Instrument', `${so.name} + ${cam.name}`), kv('Field', `${fovW.toFixed(2)}° × ${fovH.toFixed(2)}° · ${scale.toFixed(2)}″/px`), kv('Sensor', `${g.ev.temp.toFixed(0)} °C`), kv('Downlink today', `${fmtBytes(used)} of ${g.ev.mbDay >= 1e5 ? '∞' : fmtBytes(g.ev.mbDay * 1e6)}`), meter(g.ev.mbDay >= 1e5 ? 0 : used / (g.ev.mbDay * 1e6)));
-        const T0 = G.s.space.obsTarget || tgt;
+        const T0 = OBS().obsTarget || tgt;
         if (T0) { const pc = SAT.pointingCheck(g, T0.ra, T0.dec, t); const vm = SAT.visWindowMin(g, T0.ra, T0.dec, t); status.append(pc.error ? h('div', { class: 'mc-err' }, '✕ ' + pc.error) : h('div', { class: 'small good' }, `✓ Target clear of Sun (${pc.sSep.toFixed(0)}°) & Moon (${pc.mSep.toFixed(0)}°) · visible ${vm.toFixed(0)} of every ${SAT.periodMin(sp.alt).toFixed(0)} min (Earth blocks the rest)`)); }
       };
       const tIn = h('input', { class: 'inp', placeholder: 'Target: M51, NGC 7000, Jupiter…', value: tgt ? tgt.name : '', onkeydown: (e) => { e.stopPropagation(); if (e.key === 'Enter') resolveT(); } });
@@ -580,71 +762,27 @@ export const missionApp = {
         const q = tIn.value.trim(); if (!q) return;
         let r = findLocal(q)[0]; if (!r) { try { r = await sesame(q); } catch { r = null; } }
         if (!r) { toast('Unknown object.', 'warn'); return; }
-        G.s.space.obsTarget = { name: r.name || r.id, ra: r.ra, dec: r.dec }; save(); render();
+        OBS().obsTarget = { name: r.name || r.id, ra: r.ra, dec: r.dec }; save(); render();
       }
       const field = (lab, inp) => h('div', { class: 'mc-f' }, h('label', {}, lab), inp);
       const gainIn = cam.type === 'dslr' ? select(cam.isos.map((i) => [i, 'ISO ' + i]), P.gain, (v) => { P.gain = +v; save(); }) : h('input', { class: 'inp num', type: 'number', min: 0, max: cam.gainMax, step: 10, value: P.gain, onchange: (e) => { P.gain = Math.max(0, Math.min(cam.gainMax, +e.target.value | 0)); save(); } });
-      const R = RUNS[g.id] || (RUNS[g.id] = { running: false, abort: false, log: [], thumbs: [], preview: null, ui: null });
-      const runBtn = h('button', { class: 'btn primary big', disabled: ro(), onclick: () => { if (R.running) { R.abort = true; runBtn.textContent = 'Stopping after this frame…'; runBtn.disabled = true; } else run(); } }, '▶ Uplink plan & expose');
-      const setBtn = () => { const b = R.ui && R.ui.runBtn; if (!b) return; b.disabled = ro() || (R.running && R.abort); b.textContent = R.running ? (R.abort ? 'Stopping after this frame…' : '■ Stop') : '▶ Uplink plan & expose'; b.classList.toggle('danger', R.running); };
-      for (const [m, cls] of R.log) logEl.append(h('div', { class: 'small ' + cls }, m));
+      const R = runOf(g.id);
+      const runBtn = h('button', { class: 'btn primary big', disabled: ro(), onclick: async () => {
+        if (R.running) { const r = await act('stop', g.id); if (r && r.error) toast(r.error, 'warn'); return; }
+        const T = OBS().obsTarget || tgt; if (P.type === 'light' && !T) { toast('Pick a target first.', 'warn'); return; }
+        const r = await act('observe', g.id, { ...P }, T ? { ...T } : null); if (r && r.error) toast(r.error, 'warn');
+      } }, '▶ Uplink plan & expose');
+      const fillLog = () => { logEl.innerHTML = ''; for (const [m, cls] of R.log || []) logEl.append(h('div', { class: 'small ' + cls }, m)); };
+      fillLog();
       for (const url of R.thumbs) thumbs.append(h('img', { src: url }));
-      R.ui = { logEl, thumbs, prev, runBtn, renderStatus };
+      R.ui = { logEl, thumbs, prev, runBtn, renderStatus, ro, refresh: () => { if (!logEl.isConnected) return; fillLog(); setRunBtn(g.id); } };
       if (R.preview) requestAnimationFrame(() => { try { rgbaToCanvas(R.preview, prev); } catch { /* optional */ } });
-      const say = (m, cls = '') => { R.log.unshift([m, cls]); if (R.log.length > 150) R.log.length = 150; const u = R.ui; if (u && u.logEl.isConnected) u.logEl.prepend(h('div', { class: 'small ' + cls }, m)); };
-      async function run() {
-        if (R.running) return;
-        const T = G.s.space.obsTarget || tgt;
-        if (P.type === 'light' && !T) { toast('Pick a target first.', 'warn'); return; }
-        R.running = true; R.abort = false; setBtn();
-        const tz = LOC.backyard.tz; const day = Math.floor(G.s.time / DAY);
-        const sessId = `orbit-${g.id}-${day}`; let sess = G.s.sessions.find((x) => x.id === sessId);
-        if (!sess) { sess = { id: sessId, date: day, location: 'orbit', start: SAT.satTime(g), frames: 0, sat: g.name }; G.s.sessions.push(sess); }
-        let t = SAT.satTime(g) + 45000; // slew & settle
-        say(`Uplinked: ${P.count}× ${P.type} ${P.exp}s${P.filter ? ' · ' + filterLabel(P.filter) : ''}${T && P.type === 'light' ? ' on ' + T.name : ''}.`);
-        try {
-          for (let i = 0; i < P.count && !R.abort; i++) {
-            if (P.type === 'light') {
-              const pc = SAT.pointingCheck(g, T.ra, T.dec, t); if (pc.error) throw new Error(pc.error);
-              const vis = SAT.nextVisible(g, T.ra, T.dec, t, P.exp);
-              if (vis === null) throw new Error(`The Earth hides the target for part of every orbit — no ${P.exp}s window. Use shorter exposures.`);
-              if (vis > t + 5000) say(`Waiting ${((vis - t) / 60000).toFixed(0)} min for the target to rise over the Earth’s limb…`, 'muted');
-              t = vis;
-            }
-            const id = uid(); const rng = mulberry32(hashStr(id));
-            const bodies = P.type === 'light' ? S.bodiesNear(T.ra, T.dec, Math.hypot(fovW, fovH) / 2 + 0.05, t + P.exp * 500) : [];
-            const r = SAT.spaceRecipe(g, { id, type: P.type, exp: P.exp, gain: P.gain, bin: P.bin, filter: g.wheel ? P.filter : null, ra: T ? T.ra : 0, dec: T ? T.dec : 0, target: P.type === 'light' ? T.name : '', dither: P.dither && i ? scale * 15 : 0, quality: G.s.settings.quality, bodies }, t, rng);
-            if (P.type === 'light') { try { r.sats = SAT.streaksFor({ sat: [g, 0] }, r.t0, r.exp, r.ra, r.dec, Math.hypot(fovW, fovH) / 2 + 0.05); } catch (e) { r.sats = []; console.warn(e); } }
-            const bytes = frameBytes({ type: P.type, cam: g.camera, recipe: r, bin: P.bin });
-            if (SAT.downlinkLeft(g) < bytes) { say(`📡 Downlink budget used up for today (${fmtBytes(g.ev.mbDay * 1e6)}/day). The rest of the plan waits for tomorrow.`, 'warnline'); break; }
-            ensureSpace(bytes, 'this frame');
-            say(`Exposing ${i + 1}/${P.count}… (${r.space.saa ? 'SAA — heavy cosmic rays, ' : ''}${fmtTime(t, tz)} UTC${tz >= 0 ? '+' : ''}${tz})`, 'muted');
-            const res = await renderRecipe(r, { thumb: true, linked: G.s.settings.linked });
-            SAT.useDownlink(g, bytes);
-            const meta = {
-              id, session: sessId, type: P.type, target: r.target, label: '', exp: r.exp, gain: r.gain, offset: r.offset, bin: r.bin, filter: r.filter ? r.filter.id : null, temp: +r.sensorTemp.toFixed(1), t0: r.t0, loc: 'orbit',
-              cam: g.camera, optic: g.optic, focal: so.focal, fstop: +(so.focal / so.D).toFixed(1), quality: r.quality, meteors: 0, sats: (res.sats || []).map((x) => (x.mine ? '★ ' : '') + x.name + (x.mine ? '' : ` (${x.owner})`)), satellite: g.name,
-              stats: { hfr: +res.stats.hfr.toFixed(2), stars: res.stats.stars, median: Math.round(res.stats.median), ecc: +res.stats.ecc.toFixed(2), sat: res.stats.saturated, trail: +res.trailPx.toFixed(1) }, recipe: r, scale: res.scale,
-            };
-            meta.bytes = frameBytes(meta); G.s.frames.push(meta); G.s.stats.frames++; if (P.type === 'light') G.s.stats.integration += r.exp; sess.frames++; g.frames = (g.frames || 0) + 1; G.s.space.stats.frames = (G.s.space.stats.frames || 0) + 1;
-            if (res.thumb) makeThumb(res.thumb).then((url) => { idbSet('thumb:' + id, url); R.thumbs.unshift(url); if (R.thumbs.length > 40) R.thumbs.length = 40; const u = R.ui; if (u && u.thumbs.isConnected) u.thumbs.prepend(h('img', { src: url, title: `${meta.target || meta.type} · ${meta.exp}s` })); });
-            if (res.preview) { R.preview = res.preview; const u = R.ui; if (u && u.prev.isConnected) { try { rgbaToCanvas(res.preview, u.prev); } catch { /* preview optional */ } } }
-            say(`✓ Frame ${i + 1}: ${res.stats.stars} stars · HFR ${res.stats.hfr.toFixed(2)} px${res.cosmics ? ` · ${res.cosmics} cosmic-ray hits` : ''}${res.sats && res.sats.length ? ` · 🛰 ${res.sats.length} satellite trail(s)` : ''}`, 'good');
-            emit('spaceframe', { meta, res }); save();
-            t += (P.exp + (cam.type === 'dslr' ? 2 : 1)) * 1000; SAT.advanceSatTime(g, t);
-            if (R.ui && R.ui.logEl.isConnected) R.ui.renderStatus();
-          }
-        } catch (e) { say('✕ ' + (e.message || e), 'warnline'); }
-        const aborted = R.abort; R.running = false; R.abort = false; setBtn();
-        say(aborted ? 'Plan stopped.' : 'Plan complete. Frames are in Files → Low Earth orbit; stack them in DeepStack.');
-        if (R.ui && R.ui.logEl.isConnected) R.ui.renderStatus();
-      }
       const types = [['light', 'Light'], ['dark', 'Dark (aperture door shut)'], ['flat', 'Flat (onboard lamp)'], ['bias', 'Bias']];
       el.append(h('div', { class: 'mc-obs' },
         h('div', {},
           card('Spacecraft', teles.length > 1 ? select(teles.map((x) => [x.id, x.name]), g.id, (v) => { teleId = v; render(); }) : null, status),
-          card('Target', h('div', { class: 'row' }, tIn, h('button', { class: 'btn', onclick: resolveT }, 'Find')), G.s.target ? h('button', { class: 'btn small', onclick: () => { G.s.space.obsTarget = { name: G.s.target.name || G.s.target.id, ra: G.s.target.ra, dec: G.s.target.dec }; save(); render(); } }, `Use current target (${G.s.target.name || G.s.target.id})`) : null,
-            (G.s.space.obsTarget || tgt) ? h('div', { class: 'small muted' }, `${A.fmtRA((G.s.space.obsTarget || tgt).ra)} ${A.fmtDec((G.s.space.obsTarget || tgt).dec)}`) : null),
+          card('Target', h('div', { class: 'row' }, tIn, h('button', { class: 'btn', onclick: resolveT }, 'Find')), G.s.target ? h('button', { class: 'btn small', onclick: () => { OBS().obsTarget = { name: G.s.target.name || G.s.target.id, ra: G.s.target.ra, dec: G.s.target.dec }; save(); render(); } }, `Use current target (${G.s.target.name || G.s.target.id})`) : null,
+            (OBS().obsTarget || tgt) ? h('div', { class: 'small muted' }, `${A.fmtRA((OBS().obsTarget || tgt).ra)} ${A.fmtDec((OBS().obsTarget || tgt).dec)}`) : null),
           card('Observation plan',
             h('div', { class: 'mc-form2' }, field('Frame type', select(types, P.type, (v) => { P.type = v; save(); })), field('Exposure (s)', h('input', { class: 'inp num', type: 'number', min: 0.001, max: 3600, step: 'any', value: P.exp, onchange: (e) => { P.exp = Math.max(0.001, Math.min(3600, +e.target.value || 1)); save(); } })),
               field(cam.type === 'dslr' ? 'ISO' : 'Gain', gainIn), field('Frames', h('input', { class: 'inp num', type: 'number', min: 1, max: 500, value: P.count, onchange: (e) => { P.count = Math.max(1, Math.min(500, +e.target.value | 0)); save(); } })),
@@ -653,9 +791,39 @@ export const missionApp = {
             h('label', { class: 'chk small' }, h('input', { type: 'checkbox', checked: P.dither, onchange: (e) => { P.dither = e.target.checked; save(); } }), 'Dither between frames (helps reject cosmic rays & hot pixels)'),
             h('div', { class: 'small muted' }, `≈ ${fmtBytes(frameBytes({ type: P.type, cam: g.camera, bin: P.bin }))} per frame · sensor ${sensorAt(cam, P.gain).label}`), runBtn)),
         h('div', {}, card('Latest frame', prev, thumbs), card('Spacecraft log', logEl))));
-      renderStatus(); setBtn(); tickFn = () => { if (!R.running) renderStatus(); };
+      renderStatus(); setRunBtn(g.id); tickFn = () => { if (!R.running) renderStatus(); };
     }
     function fmtArc(a) { return a >= 3600 ? `${(a / 3600).toFixed(1)}°` : a >= 60 ? `${(a / 60).toFixed(1)}′` : a >= 0.1 ? `${a.toFixed(1)}″` : `${(a * 1000).toFixed(0)} mas`; }
+
+    // ------------------------------------------------ contracts board
+    function jobs(el) {
+      const tz = LOC.backyard.tz; const active = s.contracts || []; const board = SAT.contractBoard();
+      const teles = SAT.telescopes();
+      const best = teles.map((g) => { const cam = GEAR[g.camera], so = SAT.SAT_OPTIC[g.optic]; return { g, D: so.D, scale: 206.265 * cam.pix / so.focal }; });
+      const fits = (c) => best.find((b) => b.D >= c.minD && b.scale <= c.maxScale);
+      const req = (c) => `${(c.minInt / 3600).toFixed(c.minInt % 3600 ? 1 : 0)} h${c.filter ? ` through ${filterLabel(c.filter)}` : ''} · ≤ ${c.maxScale}″/px${c.minD ? ` · ≥ ${c.minD >= 1000 ? (c.minD / 1000).toFixed(1) + ' m' : c.minD + ' mm'} aperture` : ''}`;
+      const tierCls = { easy: 'good', medium: '', hard: 'warn', flagship: 'bad' };
+      const act1 = (c) => {
+        const p = SAT.contractProgress(c); const f = fits(c);
+        return h('div', { class: 'mc-mrow' }, h('b', {}, `${c.target}`), h('span', { class: 'muted small' }, ` · ${c.what} for ${c.client}`), h('span', { class: 'tag ' + (tierCls[c.tier] || '') }, c.tier),
+          h('div', { class: 'small' }, `${req(c)} · due ${fmtDate(c.deadline, tz)} · `, h('b', {}, money(c.reward))),
+          meter(p.int / c.minInt, p.done ? 'good' : ''), h('div', { class: 'small muted' }, `${(p.int / 3600).toFixed(2)} of ${(c.minInt / 3600).toFixed(1)} h from orbit${p.wrongScale ? ` · ${p.wrongScale} frames too coarse` : ''}${p.wrongD ? ` · ${p.wrongD} frames from too small a telescope` : ''}`),
+          h('div', { class: 'row wrap' },
+            h('button', { class: 'btn small primary', disabled: !p.done || ro(), onclick: async () => { const r = await act('deliver', c.id); if (r.error) toast(r.error, 'warn'); else { toast(`✅ Delivered — +${money(r.reward)}`, 'good'); render(); } } }, p.done ? `Deliver · ${money(c.reward)}` : 'Deliver'),
+            f && !p.done ? h('button', { class: 'btn small', onclick: () => { OBS().obsTarget = { name: c.target, ra: c.ra, dec: c.dec }; const op = (OBS().obsPlan = OBS().obsPlan || {}); const P = op[f.g.id]; if (P && c.filter && f.g.wheel) P.filter = c.filter; teleId = f.g.id; tab = 'observe'; save(); render(); } }, `🔭 Observe with ${f.g.name}`) : null,
+            !f && !p.done ? h('span', { class: 'small warnline' }, 'None of your telescopes meets the requirements.') : null,
+            h('button', { class: 'btn small danger', disabled: ro(), onclick: async () => { if (await confirmDlg('Drop job', `Give up the ${c.target} job for ${c.client}?`, 'Drop')) { await act('drop', c.id); render(); } } }, 'Drop')));
+      };
+      el.append(h('div', { class: 'mc-grid' },
+        card(`Open jobs (${active.length}/4)`, ...(active.length ? active.map(act1) : [h('div', { class: 'muted small' }, 'No accepted jobs. Pick one from the board.')])),
+        card('This week’s board', h('div', { class: 'small muted' }, 'Universities, museums and magazines pay for data only a space telescope can take. New jobs every week; 21 days to deliver once you accept.'),
+          ...board.map((c) => { const f = fits(c); return h('div', { class: 'mc-mrow' }, h('b', {}, c.target), h('span', { class: 'muted small' }, ` · ${c.what} for ${c.client} `), h('span', { class: 'tag ' + (tierCls[c.tier] || '') }, c.tier),
+            h('div', { class: 'small' }, req(c), ' · ', h('b', {}, money(c.reward))),
+            h('div', { class: 'row' }, h('button', { class: 'btn small', disabled: ro() || active.length >= 4, onclick: async () => { const r = await act('accept', c.id); if (r.error) toast(r.error, 'warn'); else { toast('📝 Job accepted.', 'good'); render(); } } }, 'Accept'),
+              h('span', { class: 'small ' + (f ? 'good' : 'muted') }, f ? `✓ ${f.g.name} can do it` : teles.length ? 'needs a bigger / sharper telescope' : 'needs a space telescope'))); }),
+          !board.length ? h('div', { class: 'muted small' }, 'You took every job this week. More next week.') : null),
+        card('Record', kv('Jobs delivered', s.stats.contracts || 0), kv('Earned', money(s.stats.contractPay || 0)), kv('Missed deadlines', s.stats.missed || 0, s.stats.missed ? 'warn' : ''))));
+    }
 
     // ------------------------------------------------ log
     function log(el) {
@@ -663,9 +831,10 @@ export const missionApp = {
     }
 
     const rr = () => { if (!document.contains(main)) return; if (tab === 'observe' || tab === 'design' || tab === 'launch') { renderHead(); renderSide(); return; } render(); };
-    on('space', rr); on('money', renderHead); on('sky', rr);
+    const onRun = () => { for (const R of Object.values(RUNS)) if (R.mirror && R.ui && R.ui.refresh) R.ui.refresh(); };
+    on('space', rr); on('money', renderHead); on('sky', rr); on('spacerun', onRun);
     render(); SAT.syncSky();
-    return { onClose() { clearInterval(timer); off('space', rr); off('money', renderHead); off('sky', rr); }, onArg(a) { if (a && a.tab) { tab = a.tab; render(); } }, onResize() { if (tickFn) tickFn(); } };
+    return { onClose() { clearInterval(timer); off('space', rr); off('money', renderHead); off('sky', rr); off('spacerun', onRun); }, onArg(a) { if (a && a.tab) { tab = a.tab; render(); } }, onResize() { if (tickFn) tickFn(); } };
   },
 };
 void dialog;
